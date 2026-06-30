@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>spring lab — pure-CSS linear() vs motion.dev</title>
+  </head>
+  <body>
+    <header>
+      <h1>spring lab</h1>
+      <span class="mono" style="font-size:0.72rem;color:#737373">
+        pure-CSS <code>linear()</code> vs motion.dev spring
+      </span>
+      <button id="play" class="btn btn-primary" style="margin-left:auto">▶ Play</button>
+      <button id="reset" class="btn">Reset</button>
+    </header>
+
+    <main>
+      <p class="section-title">The claim</p>
+      <p class="lead">
+        Each row animates the same 320px travel two ways: the
+        <b style="color:#60a5fa">blue</b> box by a <b>pure CSS transition</b> whose
+        <code>linear()</code> timing function was sampled at build time from motion's
+        own spring solver, and the <b style="color:#34d399">green</b> box by
+        <b>motion.dev's live runtime</b>. The trace overlays both position curves — if
+        the blue line sits inside the green band, they're indistinguishable. Δmax is the
+        largest gap, as a % of travel.
+      </p>
+
+      <div id="compare"></div>
+
+      <div class="legend">
+        <span><span class="swatch motion"></span>motion.dev (runtime)</span>
+        <span><span class="swatch css"></span>css linear() (no JS per frame)</span>
+      </div>
+
+      <div class="divider"></div>
+      <div class="divider"></div>
+
+      <section id="interrupt-section">
+        <p class="section-title">The ceiling — interruption</p>
+        <p class="lead">
+          Both boxes launch right, then get yanked left mid-flight. motion preserves
+          <b>velocity</b> through the redirect (momentum carries it further right before it
+          turns around); the CSS transition restarts from its current position with zero
+          velocity. This is the one thing a baked curve fundamentally can't do — and the
+          reason an optional micro-runtime exists.
+        </p>
+        <div class="interrupt-rail">
+          <div class="dot motion" id="i-motion" style="top:10px"></div>
+          <div class="dot css" id="i-css" style="top:36px"></div>
+        </div>
+        <button id="run-interrupt" class="btn">▶ Run interruption test</button>
+        <p id="interrupt-verdict" class="mono" style="font-size:0.78rem;margin-top:0.9rem;color:#a3a3a3">—</p>
+        <div class="trace-wrap" style="margin-top:0.5rem">
+          <canvas id="interrupt-canvas" height="180"></canvas>
+        </div>
+      </section>
+
+      <div class="divider"></div>
+      <div class="divider"></div>
+
+      <section id="fling-section">
+        <p class="section-title">The opt-in upgrade — drag to fling</p>
+        <p class="lead">
+          Grab the boxes and fling them, then let go. Both snap back to center using the
+          <b>same <code>spring-bouncy</code> physics</b> — but the
+          <b style="color:#34d399">green</b> box is upgraded by the ~1kb runtime (it reads
+          <code>--tw-spring-*</code> off its own class and preserves your release velocity
+          → momentum), while the <b style="color:#60a5fa">blue</b> box is pure CSS (no
+          velocity → it just eases back). Flick it hard and watch green overshoot.
+        </p>
+        <div class="fling-rail" id="fling-rail">
+          <div class="center-line"></div>
+          <div class="fling-box motion spring-bouncy" id="f-motion" data-spring style="top:16px">drag</div>
+          <div class="fling-box css spring-bouncy" id="f-css" style="top:60px">drag</div>
+        </div>
+        <button id="run-fling" class="btn">▶ Scripted fling test</button>
+        <p id="fling-verdict" class="mono" style="font-size:0.78rem;margin-top:0.9rem;color:#a3a3a3">—</p>
+        <div class="trace-wrap" style="margin-top:0.5rem">
+          <canvas id="fling-canvas" height="180"></canvas>
+        </div>
+      </section>
+    </main>
+
+    <script type="module" src="/src/spring-lab.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>tw-spring — v0 POC</title>
+
+    <!--
+      FOUC GUARD + WATCHDOG (runs synchronously, before first paint).
+
+      This is the single most important detail in the whole bridge. The runtime
+      can't set an element's initial hidden state before the browser paints — the
+      module script is deferred. So we ARM the document here, synchronously, which
+      lets a CSS rule (html[data-tw-spring] [class*="spring-enter-"] { opacity:0 })
+      hide enter-elements before they ever flash in their final state.
+
+      The watchdog is the safety valve: if the runtime never confirms it loaded
+      (404'd bundle, JS disabled mid-load, parse error), we REMOVE the arm after
+      3s so content degrades to a brief flash — never permanent invisibility.
+      A page with JS fully disabled never runs this at all, so it shows normally.
+    -->
+    <script>
+      document.documentElement.setAttribute("data-tw-spring", "");
+      setTimeout(function () {
+        if (!window.__twSpringReady) {
+          document.documentElement.removeAttribute("data-tw-spring");
+        }
+      }, 3000);
+    </script>
+  </head>
+  <body class="min-h-screen bg-neutral-950 text-neutral-100 antialiased">
+    <main class="mx-auto max-w-2xl px-6 py-24 space-y-32">
+      <!-- HERO: mount-triggered enters, authored entirely with motion-* classes -->
+      <section class="space-y-6">
+        <p
+          class="spring-enter-fade spring-duration-500 text-sm font-mono uppercase tracking-widest text-emerald-400"
+        >
+          tw-spring · v0
+        </p>
+        <h1
+          class="spring-enter-fade-up spring-duration-700 spring-ease-snappy text-5xl font-semibold tracking-tight text-balance"
+        >
+          Motion.dev animations, authored as Tailwind classes.
+        </h1>
+        <p
+          class="spring-enter-fade-up spring-duration-700 spring-delay-150 spring-ease-snappy text-lg text-neutral-400 text-pretty"
+        >
+          Every element on this page animated in via a real
+          <code class="text-neutral-200">motion.dev</code> call — but the only
+          thing in the markup is a <code class="text-neutral-200">motion-*</code>
+          class. No JS per element. This is plain server-rendered HTML.
+        </p>
+        <div class="spring-enter-scale spring-duration-500 spring-delay-300 pt-2">
+          <button
+            id="press-demo"
+            class="spring-press rounded-full bg-emerald-500 px-6 py-3 font-medium text-neutral-950 select-none"
+          >
+            Press me — spring gesture
+          </button>
+        </div>
+      </section>
+
+      <!-- IN-VIEW: these stay hidden until scrolled into the viewport -->
+      <section class="space-y-6">
+        <h2
+          class="spring-enter-slide-up spring-inview spring-duration-600 spring-ease-snappy text-3xl font-semibold tracking-tight"
+        >
+          Scroll-triggered reveal
+        </h2>
+        <p
+          class="spring-enter-fade-up spring-inview spring-duration-600 spring-delay-100 text-neutral-400"
+        >
+          <code class="text-neutral-200">spring-inview</code> defers the enter
+          until the element crosses into view — driven by motion.dev's
+          <code class="text-neutral-200">inView()</code>, not a CSS scroll
+          timeline, so it behaves identically in every browser.
+        </p>
+      </section>
+
+      <!-- STAGGER: one container token cascades the children -->
+      <section class="space-y-6">
+        <h2
+          class="spring-enter-slide-up spring-inview spring-duration-600 text-3xl font-semibold tracking-tight"
+        >
+          Staggered list
+        </h2>
+        <ul
+          class="spring-stagger-80 spring-inview grid grid-cols-2 gap-3"
+          id="stagger-list"
+        >
+          <li class="spring-enter-fade-up spring-duration-500 rounded-xl border border-neutral-800 bg-neutral-900 px-4 py-6 text-center">Spring</li>
+          <li class="spring-enter-fade-up spring-duration-500 rounded-xl border border-neutral-800 bg-neutral-900 px-4 py-6 text-center">In-view</li>
+          <li class="spring-enter-fade-up spring-duration-500 rounded-xl border border-neutral-800 bg-neutral-900 px-4 py-6 text-center">Stagger</li>
+          <li class="spring-enter-fade-up spring-duration-500 rounded-xl border border-neutral-800 bg-neutral-900 px-4 py-6 text-center">Gesture</li>
+          <li class="spring-enter-fade-up spring-duration-500 rounded-xl border border-neutral-800 bg-neutral-900 px-4 py-6 text-center">FLIP</li>
+          <li class="spring-enter-fade-up spring-duration-500 rounded-xl border border-neutral-800 bg-neutral-900 px-4 py-6 text-center">Scroll</li>
+        </ul>
+      </section>
+
+      <footer class="spring-enter-fade spring-inview spring-duration-700 border-t border-neutral-900 pt-8 text-sm text-neutral-500">
+        Static class → <code>--tw-spring-*</code> custom property →
+        <code>getComputedStyle</code> → motion.dev. That's the whole bridge.
+      </footer>
+    </main>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

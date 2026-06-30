@@ -1,0 +1,28 @@
+{
+  // Single project covering both the browser library (src/) and the Node-run
+  // build/test scripts (scripts/). We never EMIT from tsc — Vite bundles the app
+  // and Node 24 runs the .ts scripts directly via type-stripping — so tsc is a
+  // pure type-checker (`noEmit`). Because Node's type-stripper resolves the REAL
+  // file on disk, every relative import carries its `.ts` extension; that needs
+  // `allowImportingTsExtensions`, which in turn requires `noEmit`.
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "noEmit": true,
+
+    "strict": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+
+    "moduleDetection": "force",
+    "isolatedModules": true
+  },
+  "include": ["src", "scripts", "vite.config.ts"],
+  "exclude": ["node_modules", "dist", "scripts/**/*.workflow.mjs"]
+}

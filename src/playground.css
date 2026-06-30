@@ -1,0 +1,32 @@
+/* Demo-only styling for the test bench (not part of tw-spring itself). */
+.demo-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  align-items: flex-start;
+  justify-content: center;
+  min-height: 6rem;
+  padding: 1rem;
+  border-radius: 0.75rem;
+  border: 1px solid #262626; /* neutral-800 */
+  background: #171717; /* neutral-900 */
+}
+.demo-label {
+  font-weight: 500;
+  font-size: 0.95rem;
+}
+.demo-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.7rem;
+  color: #34d399; /* emerald-400 */
+  word-break: break-all;
+}
+.demo-pill {
+  display: grid;
+  place-items: center;
+  padding: 1rem 0;
+  border-radius: 0.5rem;
+  border: 1px solid #262626;
+  background: #171717;
+  font-variant-numeric: tabular-nums;
+}

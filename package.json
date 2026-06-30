@@ -1,0 +1,28 @@
+{
+  "name": "tw-spring",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Pure-CSS spring physics for Tailwind — analytic linear() spring curves with an optional momentum runtime for drag & interruption.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --port 4173",
+    "typecheck": "tsc --noEmit",
+    "verify": "vite build && node scripts/verify.ts"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.11",
+    "@types/node": "^26.0.1",
+    "playwright-core": "^1.61.1",
+    "tailwindcss": "^4.1.11",
+    "typescript": "^6.0.3",
+    "vite": "^6.3.5"
+  },
+  "dependencies": {
+    "motion": "^12.23.0"
+  },
+  "allowScripts": {
+    "esbuild@0.25.12": true
+  }
+}

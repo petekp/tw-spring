@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>tw-spring — applications showcase</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%2334d399'/%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <header>
+      <h1>tw-spring</h1>
+      <span class="sub mono">spring physics for Tailwind — pure CSS, optional runtime</span>
+    </header>
+
+    <main>
+      <section class="intro">
+        <p class="lead">
+          Two tiers, one physics. The <b style="color:#60a5fa">pure-CSS</b> tier bakes a spring
+          into a <code>linear()</code> curve — <b>0&nbsp;kb</b>, covers the ~90% of UI that animates
+          from rest to rest. The <b style="color:#34d399">runtime</b> tier (~1&nbsp;kb) adds the one
+          thing a baked curve fundamentally can't express: <b>velocity</b> — momentum through an
+          interruption, a thrown release, a moving target. Below: the easy tier first, then the
+          interactions that are <b>native on iOS but notoriously hard in CSS</b>.
+        </p>
+      </section>
+
+      <!-- ===================================================================
+           TIER 1 — pure CSS (0kb). The "this is free" band.
+      ==================================================================== -->
+      <p class="band-title"><span class="band-rule"></span>Tier 1 — pure CSS, 0&nbsp;kb</p>
+
+      <div class="grid">
+        <section class="demo" data-demo="stagger">
+          <div class="demo-head">
+            <h3>Staggered reveal</h3>
+            <span class="tag tag-css">pure CSS</span>
+          </div>
+          <p class="demo-why">Each tile springs up + fades with an incremental <code>transition-delay</code>. No JS — just <code>spring-snappy</code> and a delay per child.</p>
+          <div class="stage stage-grid" id="stage-stagger"></div>
+          <button class="btn replay" data-replay="stagger">↻ replay</button>
+        </section>
+
+        <section class="demo" data-demo="popover">
+          <div class="demo-head">
+            <h3>Scale-in popover</h3>
+            <span class="tag tag-css">pure CSS</span>
+          </div>
+          <p class="demo-why">Menu scales from its corner with a <code>spring-bouncy</code> overshoot. <code>transform-origin</code> + one class.</p>
+          <div class="stage stage-center" id="stage-popover">
+            <button class="btn" id="popover-trigger">Open menu ▾</button>
+            <div class="popover spring-bouncy" id="popover-panel">
+              <a>Duplicate</a><a>Share…</a><a>Rename</a><a class="danger">Delete</a>
+            </div>
+          </div>
+        </section>
+
+        <section class="demo" data-demo="toggle">
+          <div class="demo-head">
+            <h3>Overshoot toggle</h3>
+            <span class="tag tag-css">pure CSS</span>
+          </div>
+          <p class="demo-why">The thumb overshoots and settles — the little detail that reads as "physical." Pure <code>spring-bouncy</code> on a transform.</p>
+          <div class="stage stage-center" id="stage-toggle">
+            <button class="switch" id="toggle-switch" aria-pressed="false">
+              <span class="switch-thumb spring-bouncy"></span>
+            </button>
+          </div>
+        </section>
+      </div>
+
+      <!-- ===================================================================
+           TIER 2 — the runtime. The "CSS can't do this" band.
+      ==================================================================== -->
+      <p class="band-title band-rt"><span class="band-rule"></span>Tier 2 — the runtime · velocity-aware</p>
+
+      <div class="grid">
+        <!-- B1 — interruptible redirect (the thesis) -->
+        <section class="demo wide" data-demo="redirect">
+          <div class="demo-head">
+            <h3>Interruptible redirect</h3>
+            <span class="tag tag-rt">runtime</span>
+            <span class="tag tag-star">the thesis</span>
+          </div>
+          <p class="demo-why">
+            <b>Click anywhere</b> — both dots chase the point. Click again mid-flight to redirect.
+            <b style="color:#34d399">Green</b> (runtime) carries its <b>velocity</b> through the
+            turn; <b style="color:#60a5fa">blue</b> (a CSS transition) restarts from a dead stop
+            every time. <b>Why CSS can't:</b> a transition has no concept of current velocity — re-targeting
+            <code>transform</code> always eases from zero, so rapid redirects stutter.
+          </p>
+          <div class="stage stage-pad" id="stage-redirect">
+            <div class="chase-dot css" id="redirect-css"></div>
+            <div class="chase-dot rt" id="redirect-rt"></div>
+            <span class="stage-hint">click to send · click again to interrupt</span>
+          </div>
+        </section>
+
+        <!-- B1b — velocity-coupled squash & stretch (the "CSS literally can't") -->
+        <section class="demo" data-demo="pill">
+          <div class="demo-head">
+            <h3>Velocity-coupled pill</h3>
+            <span class="tag tag-rt">runtime</span>
+            <span class="tag tag-star">CSS literally can't</span>
+          </div>
+          <p class="demo-why">
+            Tap tabs fast — <b>1 → 4 → 2</b>. The pill flows as one momentum arc <i>and</i>
+            squashes/stretches with its own speed. <b>Why CSS can't:</b> the deformation is a
+            function of <b>velocity</b> (<code>width = f(d/dt position)</code>) — a quantity a
+            transition fundamentally does not have.
+          </p>
+          <div class="stage stage-center" id="stage-pill">
+            <div class="segmented" id="segmented">
+              <div class="seg-pill rt" id="seg-pill"></div>
+              <button class="seg">Day</button>
+              <button class="seg">Week</button>
+              <button class="seg">Month</button>
+              <button class="seg">Year</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- B2 — drag to fling -->
+        <section class="demo" data-demo="fling">
+          <div class="demo-head">
+            <h3>Drag &amp; fling</h3>
+            <span class="tag tag-rt">runtime</span>
+          </div>
+          <p class="demo-why">
+            Grab it, throw it, let go. It keeps your <b>release velocity</b> and springs to rest
+            inside the bounds. <b>Why CSS can't:</b> the drag's exit speed exists only as a runtime
+            number — there's no CSS input for "continue at this velocity."
+          </p>
+          <div class="stage stage-pad" id="stage-fling">
+            <div class="fling-puck rt spring-bouncy" id="fling-puck" data-spring>fling</div>
+          </div>
+        </section>
+
+        <!-- B3 — swipe to dismiss -->
+        <section class="demo" data-demo="swipe">
+          <div class="demo-head">
+            <h3>Swipe to dismiss</h3>
+            <span class="tag tag-rt">runtime</span>
+          </div>
+          <p class="demo-why">
+            Drag a row sideways. Past a distance <i>or</i> thrown fast enough, it flies off and the
+            list closes the gap; otherwise it springs back. <b>Why CSS can't:</b> the keep-or-dismiss
+            decision depends on release <b>velocity</b>, which CSS never sees.
+          </p>
+          <div class="stage stage-list" id="stage-swipe"></div>
+          <button class="btn replay" data-replay="swipe">↻ restore</button>
+        </section>
+
+        <!-- B4 — bottom sheet with velocity-aware detents -->
+        <section class="demo" data-demo="sheet">
+          <div class="demo-head">
+            <h3>Sheet detents</h3>
+            <span class="tag tag-rt">runtime</span>
+          </div>
+          <p class="demo-why">
+            Drag the sheet between stops. A slow drag snaps to the <b>nearest</b> detent; a quick
+            <b>flick</b> projects past it to the next. <b>Why CSS can't:</b> the target detent is
+            chosen from throw velocity, not final position — there's no scroll-snap for that.
+          </p>
+          <div class="stage stage-sheet" id="stage-sheet">
+            <div class="sheet rt" id="sheet">
+              <div class="sheet-grip"></div>
+              <div class="sheet-body">
+                <p class="sheet-line big">Now Playing</p>
+                <p class="sheet-line">Flick up or down — watch it pick a detent by speed.</p>
+                <div class="sheet-row"></div><div class="sheet-row"></div><div class="sheet-row short"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- B5 — magnetic spring-follow -->
+        <section class="demo" data-demo="magnetic">
+          <div class="demo-head">
+            <h3>Spring-follow cursor</h3>
+            <span class="tag tag-rt">runtime</span>
+          </div>
+          <p class="demo-why">
+            The ring chases the pointer with spring lag, the dot tracks tighter. <b>Why CSS can't:</b>
+            the target moves every frame — a CSS transition restarts on each <code>mousemove</code>,
+            so it stutters and never builds momentum.
+          </p>
+          <div class="stage stage-pad cursor-stage" id="stage-magnetic">
+            <div class="follow-ring rt" id="magnetic-ring"></div>
+            <div class="follow-dot rt" id="magnetic-dot"></div>
+            <span class="stage-hint">move your pointer across the field</span>
+          </div>
+        </section>
+
+        <!-- B5b — live needle (autonomous continuous retarget) -->
+        <section class="demo" data-demo="needle">
+          <div class="demo-head">
+            <h3>Live needle</h3>
+            <span class="tag tag-rt">runtime</span>
+          </div>
+          <p class="demo-why">
+            A meter chasing a value that updates faster than it can settle — it sweeps and
+            overshoots like a physical galvanometer, no input required. <b>Why CSS can't:</b> each
+            reading retargets a fresh transition from zero angular velocity, so the needle stops dead
+            and re-eases on every tick instead of carrying its sweep.
+          </p>
+          <div class="stage stage-center stage-needle" id="stage-needle">
+            <div class="gauge"><div class="needle rt" id="needle"></div><div class="needle-hub"></div></div>
+            <div class="gauge-readout mono" id="needle-val">—</div>
+          </div>
+        </section>
+
+        <!-- B6 — rubber-band pull to refresh -->
+        <section class="demo" data-demo="pull">
+          <div class="demo-head">
+            <h3>Rubber-band pull</h3>
+            <span class="tag tag-rt">runtime</span>
+          </div>
+          <p class="demo-why">
+            Drag the list down past the top: resistance grows the further you pull, and it springs
+            back on release — past the line, it "refreshes." <b>Why CSS can't:</b> the non-linear
+            resistance + velocity snap-back is a live computation, not a fixed curve.
+          </p>
+          <div class="stage stage-pull" id="stage-pull">
+            <div class="pull-indicator" id="pull-indicator">↓ pull to refresh</div>
+            <div class="pull-list rt" id="pull-list">
+              <div class="pull-row"></div><div class="pull-row"></div><div class="pull-row"></div>
+              <div class="pull-row"></div><div class="pull-row"></div><div class="pull-row"></div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <footer class="page-foot mono">
+        green = ~1kb runtime (reads <code>--tw-spring-*</code> off the class) ·
+        blue = pure CSS <code>linear()</code> · same physics, both tiers
+      </footer>
+    </main>
+
+    <script type="module" src="/src/showcase.ts"></script>
+  </body>
+</html>

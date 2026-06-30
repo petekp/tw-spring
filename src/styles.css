@@ -1,0 +1,93 @@
+@import "tailwindcss";
+
+/* ============================================================================
+   @tw-spring/plugin  (v0)
+
+   This file is the BUILD-TIME half of tw-spring. After Tailwind compiles it,
+   there is no JavaScript here — just plain CSS. Its entire job is to define a
+   *vocabulary*: a set of motion-* utilities that plant typed --tw-spring-*
+   custom properties onto elements. The runtime reads those properties back at
+   runtime via getComputedStyle. That custom-property channel is the clean
+   contract across the build-time/runtime boundary (see FEASIBILITY.md §2/§6).
+   ============================================================================ */
+
+/* ----- Design tokens -------------------------------------------------------
+   @theme tokens are the canonical values. Easing tokens carry BOTH a name
+   (read by the JS runtime) and, in the comment, the curve the CSS-first tier
+   would use in v1. For v0 the runtime maps the name -> a bezier array in core. */
+@theme {
+  --spring-duration: 400ms;
+  /* ease-snappy ≈ cubic-bezier(0.2, 0, 0, 1) — see core.ts EASES */
+}
+
+/* ----- @property registration ----------------------------------------------
+   Two jobs here:
+   1. inherits:false stops a parent's --tw-spring-* from polluting descendants.
+      --tw-spring-stagger is the one intentional exception (read off a parent).
+   2. Typing the time props as <time> makes the browser COMPUTE the calc(),
+      so getComputedStyle returns "700ms" instead of the raw "calc(700 * 1ms)"
+      token. Without this the runtime can't parse the duration and silently
+      falls back to a default — a real bug this POC's tests caught.
+      Typed <time> props require an initial-value; 0ms doubles as the
+      "unset → use runtime default" sentinel (the runtime treats <=0 as unset). */
+@property --tw-spring-enter    { syntax: "*"; inherits: false; }
+@property --tw-spring-ease     { syntax: "*"; inherits: false; }
+@property --tw-spring-trigger  { syntax: "*"; inherits: false; }
+@property --tw-spring-gesture  { syntax: "*"; inherits: false; }
+@property --tw-spring-duration { syntax: "<time>"; inherits: false; initial-value: 0ms; }
+@property --tw-spring-delay    { syntax: "<time>"; inherits: false; initial-value: 0ms; }
+@property --tw-spring-stagger  { syntax: "<time>"; inherits: true;  initial-value: 0ms; }
+
+/* ----- The vocabulary: motion-* utilities ----------------------------------
+   Each utility plants intent as a custom property. The runtime never parses
+   these class strings for CONFIG (only for discovery) — it reads the resolved
+   custom property, so responsive/dark variants compose for free. */
+
+/* Enter preset (discovery is by class substring; we also record the name). */
+@utility spring-enter-fade     { --tw-spring-enter: "fade"; }
+@utility spring-enter-fade-up  { --tw-spring-enter: "fade-up"; }
+@utility spring-enter-slide-up { --tw-spring-enter: "slide-up"; }
+@utility spring-enter-scale    { --tw-spring-enter: "scale"; }
+
+/* Functional utilities: spring-duration-300 -> 300ms, spring-delay-150 -> 150ms */
+@utility spring-duration-* { --tw-spring-duration: calc(--value(integer) * 1ms); }
+@utility spring-delay-*    { --tw-spring-delay: calc(--value(integer) * 1ms); }
+@utility spring-stagger-*  { --tw-spring-stagger: calc(--value(integer) * 1ms); }
+
+/* Easing tokens by name (mapped to a bezier in core.ts). */
+@utility spring-ease-snappy { --tw-spring-ease: "snappy"; }
+@utility spring-ease-smooth { --tw-spring-ease: "smooth"; }
+@utility spring-ease-linear { --tw-spring-ease: "linear"; }
+
+/* Trigger + gesture markers (no config, just presence the runtime detects). */
+@utility spring-inview { --tw-spring-trigger: "in-view"; }
+@utility spring-press  { --tw-spring-gesture: "press"; }
+
+/* ----- FOUC GUARD: statically-mirrored initial states ----------------------
+   THE central abstraction leak the critics flagged: a guard that only hid
+   opacity would let slide/scale enters flash in their FINAL position, then
+   collapse to a plain fade. So every preset's initial transform is mirrored
+   here in static CSS — keyed on the same substring the runtime discovers by.
+
+   In v1 this block is CODEGEN'd from the core.ts PRESETS registry so the two
+   can never drift; for the POC they are hand-kept in lockstep (see core.ts).
+
+   Critically, this is gated behind html[data-tw-spring] — the arm flag the
+   inline <head> script sets. If JS never arms (or the watchdog disarms), these
+   rules don't apply and content is fully visible. No JS, no hiding. */
+html[data-tw-spring] [class*="spring-enter-"] {
+  opacity: 0;
+  will-change: transform, opacity;
+}
+html[data-tw-spring] [class*="spring-enter-fade-up"]  { transform: translateY(16px); }
+html[data-tw-spring] [class*="spring-enter-slide-up"] { transform: translateY(28px); }
+html[data-tw-spring] [class*="spring-enter-scale"]    { transform: scale(0.94); }
+
+/* Respect the OS preference at the CSS layer too: never hide for reduced-motion
+   users, so even before the runtime reads matchMedia they see content. */
+@media (prefers-reduced-motion: reduce) {
+  html[data-tw-spring] [class*="spring-enter-"] {
+    opacity: 1;
+    transform: none;
+  }
+}

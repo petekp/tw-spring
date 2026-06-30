@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>tw-spring — test bench</title>
+    <!-- FOUC guard + watchdog (same as the showcase page) -->
+    <script>
+      document.documentElement.setAttribute("data-tw-spring", "");
+      setTimeout(function () {
+        if (!window.__twSpringReady)
+          document.documentElement.removeAttribute("data-tw-spring");
+      }, 3000);
+    </script>
+  </head>
+  <body class="min-h-screen bg-neutral-950 text-neutral-100 antialiased">
+    <!-- Sticky control bar -->
+    <header
+      class="sticky top-0 z-10 flex items-center gap-3 border-b border-neutral-800 bg-neutral-950/90 px-6 py-4 backdrop-blur"
+    >
+      <h1 class="text-sm font-mono uppercase tracking-widest text-emerald-400">
+        tw-spring · test bench
+      </h1>
+      <button
+        id="replay"
+        class="spring-press ml-auto rounded-md bg-emerald-500 px-4 py-2 text-sm font-medium text-neutral-950 select-none"
+      >
+        ▶ Replay enters
+      </button>
+      <span class="text-xs text-neutral-500">(or reload for true stagger)</span>
+    </header>
+
+    <main class="mx-auto max-w-3xl px-6 py-12 space-y-16">
+      <!-- 1. Enter presets -->
+      <section class="space-y-4">
+        <h2 class="text-xs font-mono uppercase tracking-widest text-neutral-500">
+          1 · Enter presets
+        </h2>
+        <div class="grid grid-cols-2 gap-4 sm:grid-cols-4">
+          <div class="spring-enter-fade spring-duration-500 demo-box">
+            <span class="demo-label">fade</span>
+            <code class="demo-code">spring-enter-fade</code>
+          </div>
+          <div class="spring-enter-fade-up spring-duration-500 demo-box">
+            <span class="demo-label">fade-up</span>
+            <code class="demo-code">spring-enter-fade-up</code>
+          </div>
+          <div class="spring-enter-slide-up spring-duration-500 demo-box">
+            <span class="demo-label">slide-up</span>
+            <code class="demo-code">spring-enter-slide-up</code>
+          </div>
+          <div class="spring-enter-scale spring-duration-500 demo-box">
+            <span class="demo-label">scale</span>
+            <code class="demo-code">spring-enter-scale</code>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. Timing: duration + ease -->
+      <section class="space-y-4">
+        <h2 class="text-xs font-mono uppercase tracking-widest text-neutral-500">
+          2 · Timing (duration · delay · ease)
+        </h2>
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div class="spring-enter-slide-up spring-duration-200 demo-box">
+            <span class="demo-label">fast</span>
+            <code class="demo-code">spring-duration-200</code>
+          </div>
+          <div class="spring-enter-slide-up spring-duration-700 spring-ease-snappy demo-box">
+            <span class="demo-label">slow · snappy</span>
+            <code class="demo-code">spring-duration-700 spring-ease-snappy</code>
+          </div>
+          <div class="spring-enter-slide-up spring-duration-500 spring-delay-300 demo-box">
+            <span class="demo-label">delayed</span>
+            <code class="demo-code">spring-delay-300</code>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. Spring gesture (real physics) -->
+      <section class="space-y-4">
+        <h2 class="text-xs font-mono uppercase tracking-widest text-neutral-500">
+          3 · Spring gesture — press &amp; hold
+        </h2>
+        <button
+          class="spring-press rounded-xl bg-neutral-100 px-6 py-4 font-medium text-neutral-950 select-none"
+        >
+          Press me (spring-press → spring)
+        </button>
+        <p class="text-sm text-neutral-500">
+          Real <code>{ type:"spring" }</code> via motion.dev — squishes on press,
+          springs back on release.
+        </p>
+      </section>
+
+      <!-- 4. Stagger -->
+      <section class="space-y-4">
+        <h2 class="text-xs font-mono uppercase tracking-widest text-neutral-500">
+          4 · Stagger
+        </h2>
+        <code class="demo-code">spring-stagger-80</code>
+        <ul class="spring-stagger-80 grid grid-cols-3 gap-3 sm:grid-cols-6">
+          <li class="spring-enter-fade-up spring-duration-500 demo-pill">1</li>
+          <li class="spring-enter-fade-up spring-duration-500 demo-pill">2</li>
+          <li class="spring-enter-fade-up spring-duration-500 demo-pill">3</li>
+          <li class="spring-enter-fade-up spring-duration-500 demo-pill">4</li>
+          <li class="spring-enter-fade-up spring-duration-500 demo-pill">5</li>
+          <li class="spring-enter-fade-up spring-duration-500 demo-pill">6</li>
+        </ul>
+      </section>
+
+      <!-- spacer so the in-view section starts below the fold -->
+      <div class="h-[70vh] grid place-items-center text-sm text-neutral-600">
+        ↓ scroll down to test spring-inview ↓
+      </div>
+
+      <!-- 5. In-view -->
+      <section class="space-y-4 pb-24">
+        <h2 class="text-xs font-mono uppercase tracking-widest text-neutral-500">
+          5 · Scroll-triggered (spring-inview)
+        </h2>
+        <div class="spring-enter-slide-up spring-inview spring-duration-600 demo-box h-32">
+          <span class="demo-label">revealed on scroll</span>
+          <code class="demo-code">spring-enter-slide-up spring-inview</code>
+        </div>
+      </section>
+    </main>
+
+    <script type="module" src="/src/playground.ts"></script>
+  </body>
+</html>

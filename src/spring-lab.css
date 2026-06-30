@@ -1,0 +1,159 @@
+/* Spring lab — standalone styling (independent of the shelved tw-spring plugin). */
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+  background: #0a0a0a;
+  color: #e5e5e5;
+  -webkit-font-smoothing: antialiased;
+}
+code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem 1.5rem;
+  border-bottom: 1px solid #262626;
+  background: rgba(10, 10, 10, 0.9);
+  backdrop-filter: blur(8px);
+}
+header h1 {
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: #34d399;
+  margin: 0;
+}
+.btn {
+  border: 1px solid #2f2f2f;
+  background: #171717;
+  color: #e5e5e5;
+  font-size: 0.85rem;
+  padding: 0.5rem 1rem;
+  border-radius: 0.5rem;
+  cursor: pointer;
+}
+.btn-primary { background: #34d399; color: #062b1f; border-color: #34d399; font-weight: 600; }
+.btn:active { transform: translateY(1px); }
+
+main { max-width: 920px; margin: 0 auto; padding: 2.5rem 1.5rem 6rem; }
+.section-title {
+  font-size: 0.72rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: #737373;
+  margin: 0 0 0.25rem;
+}
+.lead { color: #a3a3a3; font-size: 0.9rem; margin: 0 0 2rem; max-width: 60ch; line-height: 1.5; }
+
+.row {
+  padding: 1.1rem 0;
+  border-top: 1px solid #1c1c1c;
+}
+.row-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  margin-bottom: 0.6rem;
+  flex-wrap: wrap;
+}
+.row-head .name { font-weight: 600; font-size: 0.95rem; }
+.row-head .meta { font-size: 0.72rem; color: #737373; }
+.row-head .verdict {
+  margin-left: auto;
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.15rem 0.5rem;
+  border-radius: 0.35rem;
+}
+.verdict.pass { color: #34d399; background: rgba(52,211,153,0.12); }
+.verdict.warn { color: #fbbf24; background: rgba(251,191,36,0.12); }
+
+.track {
+  position: relative;
+  height: 34px;
+  border-radius: 8px;
+  background: #131313;
+  border: 1px solid #1f1f1f;
+  margin: 6px 0;
+  overflow: hidden;
+}
+.track .lane-label {
+  position: absolute;
+  left: 8px; top: 50%;
+  transform: translateY(-50%);
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #525252;
+  pointer-events: none;
+}
+.dot {
+  position: absolute;
+  top: 50%;
+  left: 6px;
+  width: 22px; height: 22px;
+  margin-top: -11px;
+  border-radius: 6px;
+  will-change: transform;
+}
+.dot.css { background: #60a5fa; }
+.dot.motion { background: #34d399; }
+
+.trace-wrap { margin-top: 8px; }
+canvas { width: 100%; display: block; border-radius: 8px; background: #0f0f0f; border: 1px solid #1f1f1f; }
+.legend { display: flex; gap: 1rem; font-size: 0.7rem; color: #a3a3a3; margin-top: 6px; }
+.legend .swatch { display: inline-block; width: 22px; height: 4px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+.swatch.motion { background: #34d399; height: 8px; }
+.swatch.css { background: #60a5fa; }
+
+.interrupt-rail {
+  position: relative;
+  height: 64px;
+  border-radius: 10px;
+  background: #131313;
+  border: 1px solid #1f1f1f;
+  margin: 10px 0;
+  cursor: crosshair;
+  overflow: hidden;
+}
+.divider { height: 1.5rem; }
+
+/* drag-to-fling */
+.fling-rail {
+  position: relative;
+  height: 110px;
+  border-radius: 12px;
+  background: #131313;
+  border: 1px solid #1f1f1f;
+  margin: 10px 0;
+  overflow: hidden;
+  touch-action: none;
+}
+.center-line { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: #2a2a2a; }
+.fling-box {
+  position: absolute;
+  left: 50%;
+  width: 60px;
+  height: 34px;
+  margin-left: -30px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  font-size: 0.6rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #06241a;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  will-change: transform;
+}
+.fling-box:active { cursor: grabbing; }
+.fling-box.motion { background: #34d399; }
+.fling-box.css { background: #60a5fa; color: #08243f; }
