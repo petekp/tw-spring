@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Pure-CSS spring physics for Tailwind — analytic linear() spring curves with an optional momentum runtime for drag & interruption.",
+  "license": "MIT",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
