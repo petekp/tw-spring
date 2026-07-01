@@ -1,0 +1,765 @@
+<!doctype html>
+<html
+    lang="en"
+    data-surface="pine"
+    data-wave-field="svg"
+    class="dark h-full overflow-hidden bg-neutral-950"
+>
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>
+            tw-spring — real spring physics, from one Tailwind class
+        </title>
+        <meta
+            name="description"
+            content="Real spring physics — overshoot, settle, momentum — baked into a Tailwind class. Pure CSS, with a tiny runtime when motion needs to respond to you. A lightweight motion.dev alternative."
+        />
+        <meta name="author" content="Pete Petrash" />
+        <meta name="application-name" content="tw-spring" />
+        <meta name="apple-mobile-web-app-title" content="tw-spring" />
+        <meta name="color-scheme" content="dark" />
+        <meta name="robots" content="index, follow, max-image-preview:large" />
+        <meta name="theme-color" content="#02120c" />
+        <link rel="canonical" href="https://pete.design/tw-spring" />
+        <meta property="og:type" content="website" />
+        <meta property="og:site_name" content="Pete Design" />
+        <meta
+            property="og:title"
+            content="tw-spring — real spring physics, from one Tailwind class"
+        />
+        <meta
+            property="og:description"
+            content="Real spring physics — overshoot, settle, momentum — baked into a Tailwind class. Pure CSS, with a tiny runtime when motion needs to respond to you. A lightweight motion.dev alternative."
+        />
+        <meta property="og:url" content="https://pete.design/tw-spring" />
+        <meta
+            property="og:image"
+            content="https://pete.design/tw-spring/og-image.png"
+        />
+        <meta
+            property="og:image:secure_url"
+            content="https://pete.design/tw-spring/og-image.png"
+        />
+        <meta property="og:image:type" content="image/png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta
+            property="og:image:alt"
+            content="tw-spring wordmark with spring utility classes on a dark waved surface."
+        />
+        <meta property="og:locale" content="en_US" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:site" content="@petekp" />
+        <meta name="twitter:creator" content="@petekp" />
+        <meta
+            name="twitter:title"
+            content="tw-spring — real spring physics, from one Tailwind class"
+        />
+        <meta
+            name="twitter:description"
+            content="Overshoot, settle, and momentum baked into a Tailwind class. Pure CSS, with a tiny runtime when motion needs to respond to you."
+        />
+        <meta
+            name="twitter:image"
+            content="https://pete.design/tw-spring/og-image.png"
+        />
+        <meta
+            name="twitter:image:alt"
+            content="tw-spring wordmark with spring utility classes on a dark waved surface."
+        />
+        <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+        <link
+            href="https://fonts.googleapis.com/css2?family=Bokor&family=Climate+Crisis&family=Zalando+Sans+SemiExpanded:wght@400;500;600;700&display=swap"
+            rel="stylesheet"
+        />
+        <link rel="stylesheet" href="/src/landing.css" />
+        <script type="application/ld+json">
+            {
+                "@context": "https://schema.org",
+                "@graph": [
+                    {
+                        "@type": "WebPage",
+                        "@id": "https://pete.design/tw-spring#webpage",
+                        "url": "https://pete.design/tw-spring",
+                        "name": "tw-spring — real spring physics, from one Tailwind class",
+                        "description": "Real spring physics — overshoot, settle, momentum — baked into a Tailwind class. Pure CSS, with a tiny runtime when motion needs to respond to you. A lightweight motion.dev alternative.",
+                        "isPartOf": {
+                            "@type": "WebSite",
+                            "name": "Pete Design",
+                            "url": "https://pete.design"
+                        },
+                        "mainEntity": {
+                            "@id": "https://pete.design/tw-spring#software"
+                        }
+                    },
+                    {
+                        "@type": "SoftwareApplication",
+                        "@id": "https://pete.design/tw-spring#software",
+                        "name": "tw-spring",
+                        "description": "Real spring physics — overshoot, settle, momentum — baked into a Tailwind class. Pure CSS, with a tiny runtime when motion needs to respond to you. A lightweight motion.dev alternative.",
+                        "url": "https://github.com/petekp/tw-spring",
+                        "applicationCategory": "DeveloperApplication",
+                        "operatingSystem": "Web (Tailwind CSS v4)",
+                        "codeRepository": "https://github.com/petekp/tw-spring",
+                        "programmingLanguage": ["CSS", "TypeScript", "HTML"],
+                        "runtimePlatform": "Tailwind CSS v4",
+                        "license": "https://github.com/petekp/tw-spring/blob/main/LICENSE",
+                        "offers": {
+                            "@type": "Offer",
+                            "price": "0",
+                            "priceCurrency": "USD"
+                        },
+                        "author": {
+                            "@type": "Person",
+                            "name": "Pete Petrash",
+                            "url": "https://pete.design",
+                            "sameAs": [
+                                "https://github.com/petekp",
+                                "https://x.com/petekp"
+                            ]
+                        }
+                    }
+                ]
+            }
+        </script>
+    </head>
+    <body
+        class="thin-scroll h-full overflow-y-auto bg-transparent text-neutral-200 antialiased"
+    >
+        <main class="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:py-16">
+            <header
+                class="flex min-h-[75vh] max-w-[45rem] flex-col justify-center"
+            >
+                <div class="masthead-lockup ml-4">
+                    <div class="masthead-top-row">
+                        <p class="masthead-plugin-label select-none">
+                            <svg
+                                width="26"
+                                height="16"
+                                viewBox="0 0 54 33"
+                                aria-hidden="true"
+                            >
+                                <path
+                                    fill="currentColor"
+                                    fill-rule="evenodd"
+                                    d="M27 0c-7.2 0-11.7 3.6-13.5 10.8 2.7-3.6 5.85-4.95 9.45-4.05 2.054.514 3.522 2.005 5.147 3.653C30.744 13.09 33.809 16.2 40.5 16.2c7.2 0 11.7-3.6 13.5-10.8-2.7 3.6-5.85 4.95-9.45 4.05-2.054-.514-3.522-2.005-5.147-3.653C36.756 3.11 33.691 0 27 0ZM13.5 16.2C6.3 16.2 1.8 19.8 0 27c2.7-3.6 5.85-4.95 9.45-4.05 2.054.514 3.522 2.005 5.147 3.653C17.244 29.29 20.309 32.4 27 32.4c7.2 0 11.7-3.6 13.5-10.8-2.7 3.6-5.85 4.95-9.45 4.05-2.054-.514-3.522-2.005-5.147-3.653C23.256 19.31 20.191 16.2 13.5 16.2Z"
+                                    clip-rule="evenodd"
+                                />
+                            </svg>
+                            <span>Plugin for Tailwind CSS v4</span>
+                        </p>
+                        <div
+                            class="masthead-social-links"
+                            aria-label="Social links"
+                        >
+                            <a
+                                class="social-icon-link"
+                                href="https://github.com/petekp/tw-spring"
+                                aria-label="GitHub repository"
+                                rel="noreferrer"
+                            >
+                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                    <path
+                                        d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.1c-3.3.7-4-1.4-4-1.4-.5-1.3-1.3-1.7-1.3-1.7-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.6-.3-5.4-1.3-5.4-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.4 11.4 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.3 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.4 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3Z"
+                                    />
+                                </svg>
+                            </a>
+                            <a
+                                class="social-icon-link"
+                                href="https://x.com/petekp"
+                                aria-label="Pete on X"
+                                rel="noreferrer"
+                            >
+                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                    <path
+                                        d="M18.2 2.3h3.3l-7.2 8.3 8.5 11.2h-6.7L11 14.9l-6 6.8H1.7l7.7-8.8L1.3 2.3h6.8l4.7 6.2 5.4-6.2Zm-1.2 17.5h1.8L7.1 4.1H5.1l11.9 15.7Z"
+                                    />
+                                </svg>
+                            </a>
+                        </div>
+                    </div>
+                    <h1
+                        class="hero-title hero-title-stack select-none text-neutral-50"
+                        id="hero-wordmark"
+                        aria-label="tw-spring"
+                    >
+                        <span
+                            class="hero-title-depth"
+                            style="
+                                --depth-y: 0.292em;
+                                --depth-scale: 0.91;
+                                --depth-opacity: 0.01;
+                                --depth-scroll-x: -0.014em;
+                                --depth-scroll-y: 0.22em;
+                                --depth-scroll-scale: 0.034;
+                                --depth-scroll-opacity: 0.04;
+                                filter: blur(0.017em);
+                            "
+                            aria-hidden="true"
+                            >tw-spring</span
+                        >
+                        <span
+                            class="hero-title-depth"
+                            style="
+                                --depth-y: 0.26954em;
+                                --depth-scale: 0.91658;
+                                --depth-opacity: 0.02023;
+                                --depth-scroll-x: -0.01298em;
+                                --depth-scroll-y: 0.20392em;
+                                --depth-scroll-scale: 0.0315;
+                                --depth-scroll-opacity: 0.03708;
+                                filter: blur(0.01715em);
+                            "
+                            aria-hidden="true"
+                            >tw-spring</span
+                        >
+                        <span
+                            class="hero-title-depth"
+                            style="
+                                --depth-y: 0.24708em;
+                                --depth-scale: 0.92315;
+                                --depth-opacity: 0.03046;
+                                --depth-scroll-x: -0.01195em;
+                                --depth-scroll-y: 0.18785em;
+                                --depth-scroll-scale: 0.029;
+                                --depth-scroll-opacity: 0.03415;
+                                filter: blur(0.01731em);
+                            "
+                            aria-hidden="true"
+                            >tw-spring</span
+                        >
+                        <span
+                            class="hero-title-depth"
+                            style="
+                                --depth-y: 0.22462em;
+                                --depth-scale: 0.92973;
+                                --depth-opacity: 0.04069;
+                                --depth-scroll-x: -0.01093em;
+                                --depth-scroll-y: 0.17177em;
+                                --depth-scroll-scale: 0.0265;
+                                --depth-scroll-opacity: 0.03123;
+                                filter: blur(0.01746em);
+                            "
+                            aria-hidden="true"
+                            >tw-spring</span
+                        >
+                        <span
+                            class="hero-title-depth"
+                            style="
+                                --depth-y: 0.20215em;
+                                --depth-scale: 0.93631;
+                                --depth-opacity: 0.05092;
+                                --depth-scroll-x: -0.00991em;
+                                --depth-scroll-y: 0.15569em;
+                                --depth-scroll-scale: 0.024;
+                                --depth-scroll-opacity: 0.02831;
+                                filter: blur(0.01762em);
+                            "
+                            aria-hidden="true"
+                            >tw-spring</span
+                        >
+                        <span
+                            class="hero-title-depth"
+                            style="
+                                --depth-y: 0.17969em;
+                                --depth-scale: 0.94288;
+                                --depth-opacity: 0.06115;
+                                --depth-scroll-x: -0.00888em;
+                                --depth-scroll-y: 0.13962em;
+                                --depth-scroll-scale: 0.0215;
+                                --depth-scroll-opacity: 0.02538;
+                                filter: blur(0.01777em);
+                            "
+                            aria-hidden="true"
+                            >tw-spring</span
+                        >
+                        <span
+                            class="hero-title-depth"
+                            style="
+                                --depth-y: 0.15723em;
+                                --depth-scale: 0.94946;
+                                --depth-opacity: 0.07138;
+                                --depth-scroll-x: -0.00786em;
+                                --depth-scroll-y: 0.12354em;
+                                --depth-scroll-scale: 0.019;
+                                --depth-scroll-opacity: 0.02246;
+                                filter: blur(0.01792em);
+                            "
+                            aria-hidden="true"
+                            >tw-spring</span
+                        >
+                        <span
+                            class="hero-title-depth"
+                            style="
+                                --depth-y: 0.13477em;
+                                --depth-scale: 0.95604;
+                                --depth-opacity: 0.08162;
+                                --depth-scroll-x: -0.00684em;
+                                --depth-scroll-y: 0.10746em;
+                                --depth-scroll-scale: 0.0165;
+                                --depth-scroll-opacity: 0.01954;
+                                filter: blur(0.01808em);
+                            "
+                            aria-hidden="true"
+                            >tw-spring</span
+                        >
+                        <span
+                            class="hero-title-depth"
+                            style="
+                                --depth-y: 0.11231em;
+                                --depth-scale: 0.96262;
+                                --depth-opacity: 0.09185;
+                                --depth-scroll-x: -0.00582em;
+                                --depth-scroll-y: 0.09138em;
+                                --depth-scroll-scale: 0.014;
+                                --depth-scroll-opacity: 0.01662;
+                                filter: blur(0.01823em);
+                            "
+                            aria-hidden="true"
+                            >tw-spring</span
+                        >
+                        <span
+                            class="hero-title-depth"
+                            style="
+                                --depth-y: 0.08985em;
+                                --depth-scale: 0.96919;
+                                --depth-opacity: 0.10208;
+                                --depth-scroll-x: -0.00479em;
+                                --depth-scroll-y: 0.07531em;
+                                --depth-scroll-scale: 0.0115;
+                                --depth-scroll-opacity: 0.01369;
+                                filter: blur(0.01838em);
+                            "
+                            aria-hidden="true"
+                            >tw-spring</span
+                        >
+                        <span
+                            class="hero-title-depth"
+                            style="
+                                --depth-y: 0.06738em;
+                                --depth-scale: 0.97577;
+                                --depth-opacity: 0.11231;
+                                --depth-scroll-x: -0.00377em;
+                                --depth-scroll-y: 0.05923em;
+                                --depth-scroll-scale: 0.009;
+                                --depth-scroll-opacity: 0.01077;
+                                filter: blur(0.01854em);
+                            "
+                            aria-hidden="true"
+                            >tw-spring</span
+                        >
+                        <span
+                            class="hero-title-depth"
+                            style="
+                                --depth-y: 0.04492em;
+                                --depth-scale: 0.98235;
+                                --depth-opacity: 0.12254;
+                                --depth-scroll-x: -0.00275em;
+                                --depth-scroll-y: 0.04315em;
+                                --depth-scroll-scale: 0.0065;
+                                --depth-scroll-opacity: 0.00785;
+                                filter: blur(0.01869em);
+                            "
+                            aria-hidden="true"
+                            >tw-spring</span
+                        >
+                        <span
+                            class="hero-title-depth"
+                            style="
+                                --depth-y: 0.02246em;
+                                --depth-scale: 0.98892;
+                                --depth-opacity: 0.13277;
+                                --depth-scroll-x: -0.00172em;
+                                --depth-scroll-y: 0.02708em;
+                                --depth-scroll-scale: 0.004;
+                                --depth-scroll-opacity: 0.00492;
+                                filter: blur(0.01885em);
+                            "
+                            aria-hidden="true"
+                            >tw-spring</span
+                        >
+                        <span
+                            class="hero-title-depth"
+                            style="
+                                --depth-y: 0em;
+                                --depth-scale: 0.9955;
+                                --depth-opacity: 0.143;
+                                --depth-scroll-x: -0.0007em;
+                                --depth-scroll-y: 0.011em;
+                                --depth-scroll-scale: 0.0015;
+                                --depth-scroll-opacity: 0.002;
+                                filter: blur(0.019em);
+                            "
+                            aria-hidden="true"
+                            >tw-spring</span
+                        >
+                        <span class="hero-title-main" aria-hidden="true"
+                            >tw-spring</span
+                        >
+                    </h1>
+                </div>
+                <p
+                    class="ml-4 mt-11 max-w-[40rem] text-balance text-lg leading-8 text-neutral-300/85 sm:text-xl"
+                >
+                    Real spring physics — overshoot, settle, and momentum —
+                    baked into a Tailwind class. A lightweight motion.dev
+                    alternative.
+                    <br />
+                    By one of the creators of
+                    <span class="creator-note-tooltip-root support-tooltip-root">
+                        <a
+                            class="creator-note-link shimmer"
+                            href="https://www.npmjs.com/package/tw-shimmer"
+                            rel="noreferrer"
+                            aria-describedby="tw-shimmer-tooltip"
+                            >tw-shimmer<span
+                                class="creator-note-underline shimmer shimmer-bg"
+                                aria-hidden="true"
+                            ></span></a
+                        >
+                        <span
+                            id="tw-shimmer-tooltip"
+                            class="creator-note-tooltip support-tooltip"
+                            role="tooltip"
+                            >CSS-only shimmer effects, with 500k+ weekly npm
+                            downloads.</span
+                        >
+                    </span>.
+                </p>
+                <div class="install-snippet ml-4" data-install-snippet>
+                    <span
+                        class="install-snippet-sweep"
+                        aria-hidden="true"
+                        data-install-sweep
+                    ></span>
+                    <code
+                        class="install-command mono-copy font-mono"
+                        data-install-command
+                        >git clone github.com/petekp/tw-spring</code
+                    >
+                    <button
+                        class="install-copy-button"
+                        type="button"
+                        aria-label="Copy git clone command"
+                        data-copy-install
+                    >
+                        <span
+                            class="install-copy-icon-stack"
+                            aria-hidden="true"
+                        >
+                            <svg class="install-copy-icon" viewBox="0 0 20 20">
+                                <rect
+                                    x="8"
+                                    y="8"
+                                    width="10"
+                                    height="10"
+                                    rx="2"
+                                />
+                                <path
+                                    d="M6 14H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v1"
+                                />
+                            </svg>
+                            <svg
+                                class="install-copy-check-icon"
+                                viewBox="0 0 20 20"
+                            >
+                                <path d="m5 12 4 4 10-10" />
+                            </svg>
+                        </span>
+                    </button>
+                </div>
+                <p class="install-snippet-note ml-4 select-none">
+                    early proof-of-concept · clone &amp; run · MIT
+                </p>
+                <p
+                    class="visually-hidden"
+                    aria-live="polite"
+                    data-copy-install-status
+                ></p>
+            </header>
+
+            <!-- One spring, every pattern — one param bar drives the whole grid -->
+            <section class="live-section" aria-label="One spring, every pattern">
+                <div class="section-header">
+                    <h2 class="section-title select-none">
+                        One spring, every pattern
+                        <code class="section-label mono-copy font-mono"
+                            >.spring-* · + runtime</code
+                        >
+                    </h2>
+                </div>
+                <p class="section-lead ml-0 text-balance">
+                    Every tile below runs on the same spring — the one you set
+                    right here. The pure-CSS tiles read a baked
+                    <code>linear()</code> curve; the runtime tiles carry your
+                    gesture's momentum into the identical physics. Dial the
+                    parameters and watch all six change at once.
+                </p>
+
+                <div class="live-panel" data-live-panel>
+                    <!-- Parameters — drive every tile in the grid at once -->
+                    <div class="live-controls">
+                        <div class="live-controls-row">
+                            <div class="live-modes" data-live-modes>
+                                <button
+                                    class="live-mode"
+                                    type="button"
+                                    data-mode="perceptual"
+                                    aria-selected="true"
+                                >
+                                    bounce + duration
+                                </button>
+                                <button
+                                    class="live-mode"
+                                    type="button"
+                                    data-mode="physics"
+                                    aria-selected="false"
+                                >
+                                    stiffness · damping · mass
+                                </button>
+                            </div>
+                            <div class="live-actions">
+                                <code
+                                    class="live-class mono-copy font-mono"
+                                    data-live-class
+                                ></code>
+                                <button
+                                    class="live-play"
+                                    type="button"
+                                    data-live-play
+                                >
+                                    Play all ▸
+                                </button>
+                            </div>
+                        </div>
+                        <div class="live-sliders" data-live-sliders></div>
+                    </div>
+
+                    <!-- 3px-stroke grid — six patterns, one shared spring -->
+                    <div class="live-grid">
+                        <article class="live-cell">
+                            <div class="live-cell-head">
+                                <span class="live-cell-num mono-copy font-mono"
+                                    >01</span
+                                >
+                                <h3 class="live-cell-title">Toggle</h3>
+                                <span class="live-tag" data-tier="css">css</span>
+                            </div>
+                            <div class="live-stage" id="card-toggle-stage"></div>
+                        </article>
+                        <article class="live-cell">
+                            <div class="live-cell-head">
+                                <span class="live-cell-num mono-copy font-mono"
+                                    >02</span
+                                >
+                                <h3 class="live-cell-title">Pop-open menu</h3>
+                                <span class="live-tag" data-tier="css">css</span>
+                            </div>
+                            <div
+                                class="live-stage"
+                                id="card-popover-stage"
+                            ></div>
+                        </article>
+                        <article class="live-cell">
+                            <div class="live-cell-head">
+                                <span class="live-cell-num mono-copy font-mono"
+                                    >03</span
+                                >
+                                <h3 class="live-cell-title">Staggered reveal</h3>
+                                <span class="live-tag" data-tier="css">css</span>
+                            </div>
+                            <div
+                                class="live-stage"
+                                id="card-stagger-stage"
+                            ></div>
+                        </article>
+                        <article class="live-cell">
+                            <div class="live-cell-head">
+                                <span class="live-cell-num mono-copy font-mono"
+                                    >04</span
+                                >
+                                <h3 class="live-cell-title">Drag &amp; fling</h3>
+                                <span class="live-tag" data-tier="runtime"
+                                    >+ runtime</span
+                                >
+                            </div>
+                            <div class="live-stage" id="card-fling-stage"></div>
+                        </article>
+                        <article class="live-cell">
+                            <div class="live-cell-head">
+                                <span class="live-cell-num mono-copy font-mono"
+                                    >05</span
+                                >
+                                <h3 class="live-cell-title">Swipe to dismiss</h3>
+                                <span class="live-tag" data-tier="runtime"
+                                    >+ runtime</span
+                                >
+                            </div>
+                            <div class="live-stage" id="card-swipe-stage"></div>
+                        </article>
+                        <article class="live-cell">
+                            <div class="live-cell-head">
+                                <span class="live-cell-num mono-copy font-mono"
+                                    >06</span
+                                >
+                                <h3 class="live-cell-title">Bottom sheet</h3>
+                                <span class="live-tag" data-tier="runtime"
+                                    >+ runtime</span
+                                >
+                            </div>
+                            <div class="live-stage" id="card-sheet-stage"></div>
+                        </article>
+                    </div>
+                </div>
+            </section>
+
+            <footer class="footer-social mt-[9rem]">
+                <div class="footer-row">
+                    <div
+                        class="footer-browser-support select-none"
+                        aria-label="Browser support"
+                    >
+                        <span class="support-tooltip-root" data-slot="tooltip">
+                            <span
+                                class="support-tooltip-trigger"
+                                data-slot="tooltip-trigger"
+                                tabindex="0"
+                                aria-describedby="support-chrome"
+                            >
+                                <span class="support-chip">
+                                    <span
+                                        class="support-indicator support-indicator-full"
+                                        data-icon="inline-start"
+                                        aria-hidden="true"
+                                    ></span>
+                                    Chrome
+                                </span>
+                            </span>
+                            <span
+                                id="support-chrome"
+                                class="support-tooltip"
+                                data-slot="tooltip-content"
+                                data-side="top"
+                                role="tooltip"
+                                >Chrome 113+ — full linear() spring easing on
+                                desktop and Android.</span
+                            >
+                        </span>
+                        <span class="support-tooltip-root" data-slot="tooltip">
+                            <span
+                                class="support-tooltip-trigger"
+                                data-slot="tooltip-trigger"
+                                tabindex="0"
+                                aria-describedby="support-edge"
+                            >
+                                <span class="support-chip">
+                                    <span
+                                        class="support-indicator support-indicator-full"
+                                        data-icon="inline-start"
+                                        aria-hidden="true"
+                                    ></span>
+                                    Edge
+                                </span>
+                            </span>
+                            <span
+                                id="support-edge"
+                                class="support-tooltip"
+                                data-slot="tooltip-content"
+                                data-side="top"
+                                role="tooltip"
+                                >Edge 113+ — full linear() spring easing on
+                                desktop and Android.</span
+                            >
+                        </span>
+                        <span class="support-tooltip-root" data-slot="tooltip">
+                            <span
+                                class="support-tooltip-trigger"
+                                data-slot="tooltip-trigger"
+                                tabindex="0"
+                                aria-describedby="support-safari"
+                            >
+                                <span class="support-chip">
+                                    <span
+                                        class="support-indicator support-indicator-full"
+                                        data-icon="inline-start"
+                                        aria-hidden="true"
+                                    ></span>
+                                    Safari
+                                </span>
+                            </span>
+                            <span
+                                id="support-safari"
+                                class="support-tooltip"
+                                data-slot="tooltip-content"
+                                data-side="top"
+                                role="tooltip"
+                                >Safari 17.4+ — full linear() spring easing on
+                                macOS, iOS, and iPadOS.</span
+                            >
+                        </span>
+                        <span class="support-tooltip-root" data-slot="tooltip">
+                            <span
+                                class="support-tooltip-trigger"
+                                data-slot="tooltip-trigger"
+                                tabindex="0"
+                                aria-describedby="support-firefox"
+                            >
+                                <span class="support-chip">
+                                    <span
+                                        class="support-indicator support-indicator-full"
+                                        data-icon="inline-start"
+                                        aria-hidden="true"
+                                    ></span>
+                                    Firefox
+                                </span>
+                            </span>
+                            <span
+                                id="support-firefox"
+                                class="support-tooltip support-tooltip-right"
+                                data-slot="tooltip-content"
+                                data-side="top"
+                                role="tooltip"
+                                >Firefox 112+ — full linear() spring easing on
+                                desktop and Android.</span
+                            >
+                        </span>
+                    </div>
+                    <div class="footer-social-links">
+                        <a
+                            class="social-icon-link"
+                            href="https://github.com/petekp/tw-spring"
+                            aria-label="GitHub repository"
+                            rel="noreferrer"
+                        >
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path
+                                    d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.1c-3.3.7-4-1.4-4-1.4-.5-1.3-1.3-1.7-1.3-1.7-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.6-.3-5.4-1.3-5.4-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.4 11.4 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.3 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.4 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3Z"
+                                />
+                            </svg>
+                        </a>
+                        <a
+                            class="social-icon-link"
+                            href="https://x.com/petekp"
+                            aria-label="Pete on X"
+                            rel="noreferrer"
+                        >
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path
+                                    d="M18.2 2.3h3.3l-7.2 8.3 8.5 11.2h-6.7L11 14.9l-6 6.8H1.7l7.7-8.8L1.3 2.3h6.8l4.7 6.2 5.4-6.2Zm-1.2 17.5h1.8L7.1 4.1H5.1l11.9 15.7Z"
+                                />
+                            </svg>
+                        </a>
+                    </div>
+                </div>
+                <p class="footer-note select-none">
+                    real spring physics for Tailwind · MIT
+                </p>
+            </footer>
+        </main>
+
+        <script type="module" src="/src/landing.ts"></script>
+    </body>
+</html>

@@ -59,6 +59,24 @@
 @utility spring-ease-smooth { --tw-spring-ease: "smooth"; }
 @utility spring-ease-linear { --tw-spring-ease: "linear"; }
 
+/* ----- Physics params: the motion.dev escape hatch -------------------------
+   Bring your motion.dev / Framer Motion knowledge straight over. These plant
+   the SAME --tw-spring-* channel the generated .spring-* presets bake and the
+   momentum runtime reads back (readSpringParams). So:
+
+     class="spring-stiffness-260 spring-damping-20"   // author a curve by hand
+     bindTransform(el)                                 // runtime picks it up
+
+   Arbitrary values work too: spring-stiffness-[247.5], spring-mass-[0.5].
+
+   Note on the STATIC (pure-CSS) tier: a linear() curve can't be computed from
+   custom properties in CSS, so these physics utilities drive the RUNTIME. For a
+   pure-CSS curve, reach for a preset (spring-bouncy) or the pre-baked bounce
+   family (spring-bounce-50) — both ship a real linear() with zero JS. */
+@utility spring-stiffness-* { --tw-spring-stiffness: --value(integer, [number]); }
+@utility spring-damping-*   { --tw-spring-damping: --value(integer, [number]); }
+@utility spring-mass-*      { --tw-spring-mass: --value(integer, [number]); }
+
 /* Trigger + gesture markers (no config, just presence the runtime detects). */
 @utility spring-inview { --tw-spring-trigger: "in-view"; }
 @utility spring-press  { --tw-spring-gesture: "press"; }

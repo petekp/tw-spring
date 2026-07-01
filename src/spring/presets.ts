@@ -12,10 +12,13 @@ export interface DesignerParams {
   visualDuration: number;
 }
 
+// Following Apple's SwiftUI convention: `.smooth` has NO overshoot (bounce 0) —
+// "smooth" names the absence of bounce, not a small amount of it. `gentle` keeps
+// the slower no-bounce feel, distinguished from `smooth` by duration, not bounce.
 export const SPRING_PRESETS = {
-  gentle: { bounce: 0.0, visualDuration: 0.5 },
+  gentle: { bounce: 0.0, visualDuration: 0.6 },
+  smooth: { bounce: 0.0, visualDuration: 0.5 }, // = Apple .smooth (no overshoot, response ~0.5)
   snappy: { bounce: 0.1, visualDuration: 0.35 },
-  smooth: { bounce: 0.2, visualDuration: 0.5 },
   bouncy: { bounce: 0.5, visualDuration: 0.6 },
 } satisfies Record<string, DesignerParams>;
 

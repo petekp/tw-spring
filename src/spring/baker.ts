@@ -89,6 +89,12 @@ const round = (n: number, dp = 5): number => {
 // 0.5% of travel lands snappy at ~455ms (motion: 450) and keeps the rest within
 // ~16%, all in the already-arrived tail. This is THE single documented duration
 // definition the runtime mirrors (dual rest test), not motion's idiosyncratic one.
+//
+// NB: crispness on the landing page does NOT come from raising this — the demo
+// grid plays each baked SHAPE over a duration it sets directly (see landing.ts),
+// so tightening this threshold would only trade away baked-curve fidelity (the
+// "faithful to a fraction of a percent" guarantee verify-baker.ts asserts) for a
+// shorter tail nothing there actually reads.
 const PRESET_REST_DIST = 0.005;
 const PRESET_REST_VEL_FACTOR = 0.05; // × ω₀ (frequency-scaled velocity floor)
 

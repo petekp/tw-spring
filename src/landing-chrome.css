@@ -1,0 +1,1018 @@
+/* ============================================================================
+   tw-spring — landing chrome.
+
+   Hand-authored design system ported from tw-fade's demo.css, re-skinned to the
+   built-in GREEN ("pine") surface. This file is the reusable CHROME only — the
+   wordmark treatment, eyebrow bar, install chip, section headers, demo cards,
+   footer, and the theme token system. It carries NO demo behavior (the empty
+   .demo-stage mounts are filled by JS elsewhere).
+
+   Tailwind utility classes used in the markup are provided by Tailwind (imported
+   by the sibling landing.css); they are NOT reimplemented here. tw-fade's own
+   class names are preserved so the markup and these styles stay coherent.
+
+   Only the `pine` theme is ported. Graphite / cobalt / berry and the
+   theme-switcher UI are intentionally excluded.
+   ========================================================================== */
+
+/* ----------------------------------------------------------------------------
+   1. Theme tokens — corner-radius + the pine (green) surface
+   ------------------------------------------------------------------------- */
+:root {
+    --demo-radius-sm: 0.625rem;
+    --demo-radius-md: 0.75rem;
+    --demo-radius-lg: 0.875rem;
+    --demo-radius-xl: 1.625rem;
+    --demo-corner-shape: superellipse(1.35);
+}
+
+/* Pine — green surface, rose interactive accent (the RGB fallback). */
+html[data-surface="pine"] {
+    --demo-page-bg: rgb(2 18 12);
+    --demo-panel-bg: rgb(5 40 25 / 0.8);
+    --demo-panel-strong: rgb(3 29 19 / 0.97);
+    --demo-panel-soft: rgb(7 54 34 / 0.56);
+    --demo-control-bg: rgb(16 185 129 / 0.1);
+    --demo-control-active: rgb(255 74 113 / 0.2);
+    --demo-border: rgb(52 211 153 / 0.2);
+    --demo-border-strong: rgb(52 211 153 / 0.3);
+    --demo-focus: rgb(255 74 113 / 0.68);
+    --demo-text-strong: rgb(240 253 244);
+    --demo-text-primary: rgb(204 245 224);
+    --demo-text-muted: rgb(157 213 187);
+    --demo-text-subtle: rgb(119 170 145);
+    --demo-accent-text: rgb(255 108 139);
+    --demo-accent-text-strong: rgb(255 204 216);
+    --demo-selection-bg: rgb(255 74 113 / 0.84);
+    --demo-selection-text: rgb(2 18 12);
+    --demo-warning-text: rgb(190 242 100);
+    --demo-warning-text-strong: rgb(236 252 203);
+}
+
+/* RGB above is the fallback; this layer upgrades pine to wide-gamut OKLCH/P3. */
+@supports (color: oklch(50% 0.1 180)) and (color: color(display-p3 1 1 1)) {
+    html[data-surface="pine"] {
+        --demo-page-bg: oklch(16.423% 0.0282 168.92);
+        --demo-panel-bg: oklch(24.709% 0.0493 160.9 / 0.8);
+        --demo-panel-strong: oklch(20.665% 0.0388 164.94 / 0.97);
+        --demo-panel-soft: oklch(29.629% 0.0613 160 / 0.56);
+        --demo-control-bg: oklch(69.587% 0.1491 162.48 / 0.1);
+        --demo-control-active: oklch(68.7% 0.231 13.43 / 0.2);
+        --demo-border: oklch(77.294% 0.1535 163.22 / 0.2);
+        --demo-border-strong: oklch(77.294% 0.1535 163.22 / 0.3);
+        --demo-focus: oklch(68.7% 0.231 13.43 / 0.68);
+        --demo-text-strong: oklch(98.193% 0.0181 155.83);
+        --demo-text-primary: oklch(93.542% 0.0509 163.02);
+        --demo-text-muted: oklch(82.708% 0.0684 164.53);
+        --demo-text-subtle: oklch(69.47% 0.0657 162.82);
+        --demo-accent-text: oklch(76.8% 0.188 13.43);
+        --demo-accent-text-strong: oklch(91.5% 0.069 13.43);
+        --demo-selection-bg: oklch(68.7% 0.231 13.43 / 0.84);
+        --demo-selection-text: oklch(16.423% 0.0282 168.92);
+        --demo-warning-text: oklch(89.715% 0.1786 126.67);
+        --demo-warning-text-strong: oklch(96.693% 0.0659 122.33);
+    }
+}
+
+/* ----------------------------------------------------------------------------
+   2. Page base — surface tokens, bevel tokens, background + wavy body::before
+   ------------------------------------------------------------------------- */
+html[data-surface] {
+    --demo-wave-fallback: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22128%22%20height%3D%221629%22%20viewBox%3D%220%200%20128%201629%22%3E%3Cpath%20d%3D%22M64%200C75.781%2022.625%2087.489%2045.25%2095.82%2067.875C104.15%2090.5%20109%20113.125%20109%20135.75C109%20158.375%20104.15%20181%2095.82%20203.625C87.489%20226.25%2075.781%20248.875%2064%20271.5C52.219%20294.125%2040.511%20316.75%2032.18%20339.375C23.85%20362%2019%20384.625%2019%20407.25C19%20429.875%2023.85%20452.5%2032.18%20475.125C40.511%20497.75%2052.219%20520.375%2064%20543C75.781%20565.625%2087.489%20588.25%2095.82%20610.875C104.15%20633.5%20109%20656.125%20109%20678.75C109%20701.375%20104.15%20724%2095.82%20746.625C87.489%20769.25%2075.781%20791.875%2064%20814.5C52.219%20837.125%2040.511%20859.75%2032.18%20882.375C23.85%20905%2019%20927.625%2019%20950.25C19%20972.875%2023.85%20995.5%2032.18%201018.125C40.511%201040.75%2052.219%201063.375%2064%201086C75.781%201108.625%2087.489%201131.25%2095.82%201153.875C104.15%201176.5%20109%201199.125%20109%201221.75C109%201244.375%20104.15%201267%2095.82%201289.625C87.489%201312.25%2075.781%201334.875%2064%201357.5C52.219%201380.125%2040.511%201402.75%2032.18%201425.375C23.85%201448%2019%201470.625%2019%201493.25C19%201515.875%2023.85%201538.5%2032.18%201561.125C40.511%201583.75%2052.219%201606.375%2064%201629%22%20fill%3D%22none%22%20stroke%3D%22%23ffffff%22%20stroke-opacity%3D%220.075%22%20stroke-width%3D%221%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20shape-rendering%3D%22geometricPrecision%22%2F%3E%3C%2Fsvg%3E");
+    --demo-container-shadow:
+        0 1px 1px rgb(0 0 0 / 0.161),
+        0 5px 10px -9px rgb(0 0 0 / 0.23);
+    --demo-inner-border-size: 1px;
+    --demo-inner-border-light-alpha: 0.18;
+    --demo-inner-border-mid-alpha: 0.045;
+    --demo-inner-border-dark-alpha: 0.22;
+    --demo-inner-border-opacity: 0.9;
+    --demo-inner-border-blend-mode: soft-light;
+    /* Distance over which the top light / bottom shadow fade out as they wrap the
+       corners. ~2x the corner radius, so the highlight eases off just past the curve
+       instead of hard-stopping at the corner miter. */
+    --demo-inner-border-taper: 1.75rem;
+
+    background-color: var(--demo-page-bg);
+    transition: background-color 180ms ease;
+}
+
+html[data-surface] body {
+    position: relative;
+    isolation: isolate;
+    color: var(--demo-text-primary);
+    font-family:
+        "Zalando Sans SemiExpanded", ui-sans-serif, system-ui, sans-serif;
+    transition: color 180ms ease;
+}
+
+/* Wavy, faintly-lined vertical texture behind everything — the static
+   fallback wave tiled across the viewport. */
+html[data-surface] body::before {
+    content: "";
+    position: fixed;
+    inset: -12%;
+    z-index: -1;
+    pointer-events: none;
+    background-image: var(--demo-wave-fallback);
+    background-repeat: repeat;
+    background-size: 128px 1629px;
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+}
+
+/* ----------------------------------------------------------------------------
+   3. Type — legibility, wrapping, selection, hero-scroll property
+   ------------------------------------------------------------------------- */
+body {
+    text-rendering: optimizeLegibility;
+    font-feature-settings:
+        "kern" 1,
+        "liga" 1,
+        "calt" 1;
+}
+
+p:not(.whitespace-nowrap),
+blockquote {
+    text-wrap: pretty;
+}
+
+h2,
+h3 {
+    text-wrap: balance;
+}
+
+.text-balance {
+    text-wrap: balance;
+}
+
+.whitespace-nowrap {
+    text-wrap: nowrap;
+}
+
+html[data-surface] ::selection {
+    background-color: var(--demo-selection-bg);
+    color: var(--demo-selection-text);
+}
+
+/* Resting depth of the wordmark stack. The hero renders at rest (0); the
+   wordmark is animated externally by JS, never by this stylesheet. */
+@property --hero-scroll {
+    syntax: "<number>";
+    inherits: true;
+    initial-value: 0;
+}
+
+@property --install-icon-stack-scale {
+    syntax: "<number>";
+    inherits: false;
+    initial-value: 1;
+}
+
+/* ----------------------------------------------------------------------------
+   4. Tailwind color-utility overrides — remap neutral/accent to theme tokens
+   ------------------------------------------------------------------------- */
+html[data-surface] :where(.text-neutral-50, .text-neutral-100) {
+    color: var(--demo-text-strong) !important;
+}
+
+html[data-surface]
+    :where(.text-neutral-200, .text-neutral-300, .text-neutral-300\/85) {
+    color: var(--demo-text-primary) !important;
+}
+
+html[data-surface] :where(.text-neutral-400) {
+    color: var(--demo-text-muted) !important;
+}
+
+html[data-surface] :where(.text-neutral-500) {
+    color: var(--demo-text-subtle) !important;
+}
+
+html[data-surface] :where(.text-emerald-100, .text-emerald-200) {
+    color: var(--demo-accent-text-strong) !important;
+}
+
+html[data-surface]
+    :where(.text-emerald-300, .text-emerald-400, .hover\:text-emerald-300:hover) {
+    color: var(--demo-accent-text) !important;
+}
+
+/* ----------------------------------------------------------------------------
+   5. Radius utilities + superellipse corner-shape
+   ------------------------------------------------------------------------- */
+.rounded {
+    border-radius: var(--demo-radius-sm);
+}
+
+.rounded-md {
+    border-radius: var(--demo-radius-md);
+}
+
+.rounded-lg {
+    border-radius: var(--demo-radius-lg);
+}
+
+@supports (corner-shape: superellipse(1)) {
+    :where(
+        .rounded,
+        .rounded-md,
+        .rounded-lg,
+        .install-snippet,
+        .install-copy-button,
+        .support-tooltip,
+        .demo-stage
+    ) {
+        corner-shape: var(--demo-corner-shape);
+    }
+}
+
+/* ----------------------------------------------------------------------------
+   6. Shared inner-bevel — one light + one dark border, corner-shape aware
+   ------------------------------------------------------------------------- */
+:is(
+    .install-snippet,
+    .social-icon-link,
+    .demo-card,
+    .support-tooltip
+) {
+    position: relative;
+    isolation: isolate;
+}
+
+/* A border is the only ring primitive that follows the box's corner-shape
+   (round OR superellipse) — a mask/box-shadow ring always corners as a circle
+   and mismatches the squircle. ::before paints a uniform light border, ::after a
+   uniform dark one, each faded with a linear-gradient mask so the top catch and
+   bottom shadow taper smoothly as they wrap the corners. */
+:is(
+    .install-snippet,
+    .social-icon-link,
+    .demo-card,
+    .support-tooltip
+)::before,
+:is(
+    .install-snippet,
+    .social-icon-link,
+    .demo-card,
+    .support-tooltip
+)::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    border-radius: inherit;
+    corner-shape: inherit;
+    pointer-events: none;
+    border: var(--demo-inner-border-size) solid transparent;
+    mix-blend-mode: var(--demo-inner-border-blend-mode);
+    opacity: var(--demo-inner-border-opacity);
+}
+
+:is(
+    .install-snippet,
+    .social-icon-link,
+    .demo-card,
+    .support-tooltip
+)::before {
+    border-color: rgb(255 255 255 / var(--demo-inner-border-light-alpha));
+    mask-image: linear-gradient(
+        to bottom,
+        #000,
+        transparent var(--demo-inner-border-taper)
+    );
+}
+
+:is(
+    .install-snippet,
+    .social-icon-link,
+    .demo-card,
+    .support-tooltip
+)::after {
+    border-color: rgb(0 0 0 / var(--demo-inner-border-dark-alpha));
+    mask-image: linear-gradient(
+        to top,
+        #000,
+        transparent var(--demo-inner-border-taper)
+    );
+}
+
+/* ----------------------------------------------------------------------------
+   7. Eyebrow bar (masthead) + social icon links
+   ------------------------------------------------------------------------- */
+.masthead-lockup {
+    align-self: flex-start;
+    width: fit-content;
+    max-width: 100%;
+}
+
+.masthead-top-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    width: 100%;
+    margin-bottom: 1rem;
+}
+
+.masthead-plugin-label {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0;
+    color: var(--demo-text-muted);
+    font-size: 1rem;
+    line-height: 1.5rem;
+}
+
+.masthead-plugin-label svg {
+    flex: 0 0 auto;
+}
+
+.masthead-social-links {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 0.75rem;
+    margin-left: auto;
+    padding-right: 4px;
+}
+
+.social-icon-link {
+    --demo-inner-border-light-alpha: 0.2;
+    --demo-inner-border-dark-alpha: 0.2;
+    --social-icon-bg: color-mix(
+        in oklab,
+        color-mix(
+                in oklab,
+                var(--demo-page-bg) 92%,
+                var(--demo-text-primary) 8%
+            )
+            96%,
+        transparent
+    );
+    --social-icon-bg-hover: color-mix(
+        in oklab,
+        color-mix(
+                in oklab,
+                var(--demo-page-bg) 84%,
+                var(--demo-text-primary) 16%
+            )
+            96%,
+        transparent
+    );
+    position: relative;
+    display: grid;
+    width: 2.25rem;
+    height: 2.25rem;
+    flex: 0 0 2.25rem;
+    place-items: center;
+    border: 0;
+    border-radius: 9999px;
+    background-color: var(--social-icon-bg);
+    box-shadow: var(--demo-container-shadow);
+    color: color-mix(in oklab, var(--demo-text-strong) 68%, transparent);
+    backdrop-filter: blur(12px);
+    cursor: pointer;
+    text-decoration: none;
+    touch-action: manipulation;
+    transition:
+        color 180ms ease,
+        background-color 180ms ease,
+        box-shadow 180ms ease;
+}
+
+.social-icon-link:hover {
+    background-color: var(--social-icon-bg-hover);
+    color: var(--demo-text-strong);
+}
+
+.social-icon-link svg {
+    position: relative;
+    z-index: 2;
+    width: 1rem;
+    height: 1rem;
+    fill: currentColor;
+    pointer-events: none;
+}
+
+/* ----------------------------------------------------------------------------
+   8. Hero wordmark — layered 3D-depth treatment (Climate Crisis)
+   ------------------------------------------------------------------------- */
+.hero-title {
+    font-family:
+        "Climate Crisis", "Arial Black", Impact, ui-sans-serif, system-ui,
+        sans-serif;
+    font-size: clamp(3rem, 15.2vw, 8rem);
+    font-weight: 400;
+    letter-spacing: 0;
+    line-height: 0.92;
+}
+
+.hero-title-stack {
+    display: inline-grid;
+    max-width: 100%;
+    --hero-scroll: 0;
+}
+
+.hero-title-stack > span {
+    grid-area: 1 / 1;
+    white-space: nowrap;
+}
+
+.hero-title-depth {
+    color: var(--demo-text-strong);
+    opacity: calc(
+        var(--depth-opacity) + var(--hero-scroll) * var(--depth-scroll-opacity)
+    );
+    pointer-events: none;
+    transform: translate(
+            calc(var(--hero-scroll) * var(--depth-scroll-x)),
+            calc(var(--depth-y) + var(--hero-scroll) * var(--depth-scroll-y))
+        )
+        scale(
+            calc(
+                var(--depth-scale) - var(--hero-scroll) *
+                    var(--depth-scroll-scale)
+            )
+        );
+    transform-origin: left center;
+}
+
+.hero-title-main {
+    position: relative;
+}
+
+/* ----------------------------------------------------------------------------
+   9. Creator note — muted shimmer link + hover tooltip
+   ------------------------------------------------------------------------- */
+.mono-copy {
+    font-variant-numeric: tabular-nums slashed-zero;
+}
+
+.creator-note-link {
+    --shimmer-color: var(--demo-text-strong);
+    --shimmer-speed: 40;
+    --shimmer-repeat-delay: 1400;
+    --shimmer-spread: 96px;
+    --shimmer-track-width: 220px;
+    position: relative;
+    display: inline-block;
+    color: color-mix(in oklab, var(--demo-text-primary) 68%, transparent);
+    text-decoration: none;
+    transition: color 160ms ease;
+}
+
+.creator-note-link:hover {
+    color: color-mix(in oklab, var(--demo-text-primary) 82%, transparent);
+}
+
+.creator-note-tooltip-root {
+    vertical-align: baseline;
+}
+
+.creator-note-tooltip {
+    left: 50%;
+    width: min(16rem, calc(100vw - 2rem));
+    transform: translateX(-50%) translateY(0.25rem);
+}
+
+.creator-note-tooltip-root:hover .creator-note-tooltip,
+.creator-note-tooltip-root:focus-within .creator-note-tooltip {
+    transform: translateX(-50%) translateY(0);
+}
+
+.creator-note-underline {
+    --shimmer-color: color-mix(
+        in oklab,
+        var(--demo-text-strong) 48%,
+        transparent
+    );
+    --shimmer-speed: 40;
+    --shimmer-repeat-delay: 1400;
+    --shimmer-spread: 96px;
+    --shimmer-track-width: 220px;
+    position: absolute;
+    right: 0;
+    bottom: 0.08em;
+    left: 0;
+    height: 1px;
+    border-radius: 999px;
+    background-color: color-mix(
+        in oklab,
+        var(--demo-text-primary) 18%,
+        transparent
+    );
+    color: var(--demo-text-primary);
+    pointer-events: none;
+}
+
+.creator-note-link:focus-visible {
+    outline: 2px solid color-mix(in oklab, var(--demo-focus) 78%, transparent);
+    outline-offset: 3px;
+    border-radius: 0.25rem;
+}
+
+/* ----------------------------------------------------------------------------
+   10. Install chip — command + copy button + accent sweep
+   ------------------------------------------------------------------------- */
+.install-snippet {
+    --demo-inner-border-light-alpha: 0.2;
+    --demo-inner-border-dark-alpha: 0.2;
+    position: relative;
+    display: inline-flex;
+    align-self: flex-start;
+    width: fit-content;
+    max-width: 100%;
+    align-items: stretch;
+    gap: 0.375rem;
+    margin-top: 1.5rem;
+    padding: 0.25rem;
+    overflow: hidden;
+    border: 0;
+    border-radius: var(--demo-radius-md);
+    background-color: color-mix(
+        in oklab,
+        color-mix(
+                in oklab,
+                var(--demo-page-bg) 86%,
+                var(--demo-text-primary) 14%
+            )
+            95%,
+        transparent
+    );
+    box-shadow: var(--demo-container-shadow);
+    isolation: isolate;
+    transition:
+        background-color 180ms ease,
+        box-shadow 180ms ease;
+}
+
+.install-snippet-sweep {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    opacity: 0;
+    background: linear-gradient(
+        105deg,
+        transparent 0%,
+        transparent 24%,
+        color-mix(in oklab, var(--demo-accent-text) 18%, transparent) 42%,
+        color-mix(in oklab, var(--demo-accent-text-strong) 28%, transparent) 50%,
+        color-mix(in oklab, var(--demo-accent-text) 16%, transparent) 58%,
+        transparent 76%,
+        transparent 100%
+    );
+    transform: translate3d(-320px, 0, 0);
+    will-change: opacity, transform;
+}
+
+.install-command {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    padding: 0.625rem 0.75rem;
+    color: var(--demo-text-strong);
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    white-space: nowrap;
+    /* Fade the copy illumination back to the resting color over 1.5s, linear so
+       it dims evenly rather than front-loading the change. */
+    transition: color 1500ms linear;
+}
+
+.install-command.is-flashing {
+    color: var(--demo-accent-text);
+    transition: color 120ms ease-out;
+}
+
+.install-copy-button {
+    position: relative;
+    z-index: 1;
+    display: inline-grid;
+    width: 2.75rem;
+    min-width: 2.75rem;
+    place-items: center;
+    border: 0;
+    border-radius: var(--demo-radius-sm);
+    color: var(--demo-text-muted);
+    background: transparent;
+    font: inherit;
+    font-size: 0.8125rem;
+    line-height: 1;
+    cursor: default;
+    transition:
+        transform 140ms cubic-bezier(0.23, 1, 0.32, 1),
+        color 160ms ease,
+        background-color 160ms ease;
+}
+
+.install-copy-icon-stack {
+    --install-icon-stack-scale: 1;
+    position: relative;
+    display: grid;
+    width: 1.25rem;
+    height: 1.25rem;
+    place-items: center;
+    scale: var(--install-icon-stack-scale);
+    transform: translateZ(0);
+    will-change: scale;
+}
+
+.install-copy-button svg {
+    grid-area: 1 / 1;
+    width: 1.25rem;
+    height: 1.25rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.8;
+    transition:
+        opacity 160ms ease,
+        transform 180ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.install-copy-check-icon {
+    margin-left: -3px;
+    margin-top: -2px;
+    opacity: 0;
+    filter: blur(4px);
+    transform: translateY(0.125rem);
+}
+
+.install-copy-button[data-copied="true"] .install-copy-icon {
+    opacity: 0;
+    filter: blur(4px);
+    transform: translateY(0rem) scale(1.2);
+}
+
+.install-copy-button[data-copied="true"] .install-copy-check-icon {
+    opacity: 1;
+    transform: translateY(0) translateX(-1px) scale(1.2);
+    filter: blur(0px);
+}
+
+.install-copy-button:active {
+    transform: scale(0.98);
+}
+
+.install-copy-button:focus-visible {
+    outline: none;
+    box-shadow: inset 0 0 0 2px
+        color-mix(in oklab, var(--demo-focus) 78%, transparent);
+}
+
+.install-copy-button[data-copied="true"] {
+    color: var(--demo-accent-text-strong);
+    background: color-mix(in oklab, var(--demo-focus) 18%, transparent);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .install-copy-button:hover {
+        color: var(--demo-text-strong);
+        background: var(--demo-control-active);
+    }
+}
+
+/* Honesty note beneath the chip. */
+.install-snippet-note {
+    margin-top: 0.75rem;
+    color: var(--demo-text-subtle);
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+    letter-spacing: 0.01em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .install-snippet-sweep {
+        display: none;
+    }
+
+    .install-copy-button svg {
+        transition: none;
+    }
+}
+
+/* ----------------------------------------------------------------------------
+   11. Section header (title + mono label) + section lead
+   ------------------------------------------------------------------------- */
+.demo-section {
+    margin-top: 4.5rem;
+}
+
+.section-header {
+    margin-bottom: 1rem;
+}
+
+.section-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 1.25rem;
+    margin: 0;
+    color: var(--demo-text-strong);
+    font-size: 1.875rem;
+    font-weight: 500;
+    line-height: 2.25rem;
+}
+
+.section-label {
+    color: var(--demo-text-subtle);
+    font-size: 1rem;
+    font-weight: 400;
+    line-height: 1.5rem;
+}
+
+.section-lead {
+    max-width: 44rem;
+    margin: 0;
+    color: var(--demo-text-primary);
+    font-size: 1.0625rem;
+    line-height: 1.7;
+    text-wrap: pretty;
+}
+
+/* ----------------------------------------------------------------------------
+   12. Demo cards — superellipse card, header (label/title), empty stage mount
+   ------------------------------------------------------------------------- */
+.demo-card-grid {
+    display: grid;
+    gap: 1rem;
+    grid-template-columns: 1fr;
+    margin-top: 1.75rem;
+}
+
+@media (min-width: 640px) {
+    .demo-card-grid[data-cols="3"],
+    .demo-card-grid[data-cols="4"] {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (min-width: 960px) {
+    .demo-card-grid[data-cols="3"] {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .demo-card-grid[data-cols="4"] {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+}
+
+.demo-card {
+    --demo-inner-border-light-alpha: 0.2;
+    --demo-inner-border-dark-alpha: 0.2;
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+    padding: 0.9rem;
+    border: 0;
+    border-radius: var(--demo-radius-lg);
+    background-color: color-mix(
+        in oklab,
+        color-mix(
+                in oklab,
+                var(--demo-page-bg) 86%,
+                var(--demo-text-primary) 14%
+            )
+            95%,
+        transparent
+    );
+    box-shadow: var(--demo-container-shadow);
+    transition:
+        background-color 180ms ease,
+        box-shadow 180ms ease;
+}
+
+.demo-card-header {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    align-items: baseline;
+    gap: 0.6rem;
+    padding: 0.15rem 0.25rem 0;
+}
+
+.demo-card-label {
+    flex: 0 0 auto;
+    color: var(--demo-text-subtle);
+    font-size: 0.75rem;
+    line-height: 1.25rem;
+}
+
+.demo-card-title {
+    margin: 0;
+    color: var(--demo-text-strong);
+    font-size: 0.95rem;
+    font-weight: 600;
+    line-height: 1.35rem;
+}
+
+/* Empty mount — the interactive spring demo is injected here by JS. */
+.demo-stage {
+    position: relative;
+    z-index: 2;
+    min-height: 12rem;
+    flex: 1 1 auto;
+    border-radius: var(--demo-radius-md);
+    background-color: var(--demo-panel-soft);
+    border: 1px solid var(--demo-border);
+    overflow: hidden;
+}
+
+.demo-section[data-single] .demo-stage {
+    min-height: 15rem;
+}
+
+/* ----------------------------------------------------------------------------
+   13. Footer — browser-support chips + tooltips + social links
+   ------------------------------------------------------------------------- */
+.footer-social {
+    border-color: var(--demo-border) !important;
+}
+
+.footer-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.5rem;
+}
+
+.footer-browser-support {
+    display: flex;
+    min-width: 0;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.25rem;
+}
+
+.footer-social-links {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 0.75rem;
+    margin-left: auto;
+}
+
+.footer-note {
+    margin: 1.5rem 0 0;
+    color: var(--demo-text-subtle);
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+}
+
+@media (max-width: 640px) {
+    .footer-row {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .footer-browser-support {
+        position: relative;
+        width: 100%;
+    }
+
+    .footer-social-links {
+        align-self: flex-end;
+        margin-left: 0;
+    }
+}
+
+/* Browser-support chips */
+.support-tooltip-root,
+.support-tooltip-trigger {
+    position: relative;
+    display: inline-flex;
+}
+
+.support-tooltip-trigger {
+    border-radius: 9999px;
+    cursor: default;
+    outline: none;
+}
+
+.support-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    border-radius: 9999px;
+    padding: 0.125rem 0;
+    color: var(--demo-text-primary);
+    font-size: 0.75rem;
+    line-height: 1.25rem;
+}
+
+.support-tooltip-trigger:focus-visible {
+    box-shadow: 0 0 0 3px
+        color-mix(in oklab, var(--demo-text-strong) 8%, transparent);
+}
+
+.support-indicator {
+    width: 0.55rem;
+    height: 0.55rem;
+    flex: 0 0 auto;
+    border-radius: 9999px;
+}
+
+.support-indicator-full {
+    background: rgb(52 211 153);
+    background: oklch(77.294% 0.1535 163.22);
+}
+
+.support-tooltip {
+    --demo-inner-border-light-alpha: 0.22;
+    --demo-inner-border-mid-alpha: 0.04;
+    --demo-inner-border-dark-alpha: 0.22;
+    --demo-inner-border-opacity: 0.828;
+    position: absolute;
+    bottom: calc(100% + 0.5rem);
+    left: 0;
+    z-index: 30;
+    width: min(13rem, calc(100vw - 2rem));
+    pointer-events: none;
+    border-radius: var(--demo-radius-sm);
+    border: 0;
+    background: var(--demo-panel-strong);
+    box-shadow:
+        0 1px 1px rgb(0 0 0 / 0.14),
+        0 5px 10px -9px rgb(0 0 0 / 0.2);
+    padding: 0.625rem 0.75rem;
+    color: var(--demo-text-primary);
+    font-size: 0.75rem;
+    line-height: 1.25rem;
+    opacity: 0;
+    transform: translateY(0.25rem);
+    transition:
+        opacity 120ms ease,
+        transform 120ms ease;
+    visibility: hidden;
+}
+
+.support-tooltip-root:hover .support-tooltip,
+.support-tooltip-root:focus-within .support-tooltip {
+    opacity: 1;
+    transform: translateY(0);
+    visibility: visible;
+}
+
+.support-tooltip-right {
+    right: 0;
+    left: auto;
+}
+
+@media (max-width: 640px) {
+    .support-tooltip-root {
+        position: static;
+    }
+
+    .support-tooltip,
+    .support-tooltip-right {
+        right: 0;
+        left: 0;
+        width: auto;
+        max-width: none;
+    }
+}
+
+/* ----------------------------------------------------------------------------
+   14. Utilities — thin scrollbar, visually-hidden, generic focus ring
+   ------------------------------------------------------------------------- */
+.thin-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: var(--demo-border-strong) transparent;
+}
+
+.thin-scroll::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+
+.thin-scroll::-webkit-scrollbar-thumb {
+    background: var(--demo-border-strong);
+    border-radius: 9999px;
+}
+
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+html[data-surface] a:focus-visible {
+    outline: 2px solid color-mix(in oklab, var(--demo-focus) 78%, transparent);
+    outline-offset: 3px;
+    border-radius: 0.25rem;
+}

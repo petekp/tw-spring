@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="tw-spring">
+  <rect width="32" height="32" rx="8" fill="#02120c"/>
+  <!-- A damped spring settling to rest: rises, overshoots, and eases to the line.
+       The mark is the product — real spring physics, drawn as its own curve. -->
+  <path d="M4 24.5 C 7.5 24.5, 8.5 7, 13 7 C 16.5 7, 16.5 18, 19.5 15.5 C 22 13.4, 22 10.7, 24.5 11.4 C 26.6 12, 26.6 13, 28 13"
+        fill="none" stroke="#34d399" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="28" cy="13" r="1.8" fill="#6ee7b7"/>
+</svg>

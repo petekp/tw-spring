@@ -1,0 +1,697 @@
+/* ============================================================================
+   tw-spring — landing page styles.
+
+   Three imports, then the demo-specific styles:
+     1. tailwindcss              — the ported markup keeps tw-fade's utility classes
+     2. springs.generated.css    — the pure-CSS .spring-* classes + --ease-spring-*
+                                    tokens + --tw-spring-* params the runtime reads
+     3. landing-chrome.css       — the ported "pine" (green) design system: wordmark,
+                                    eyebrow, install chip, section headers, cards, footer
+
+   Everything below is the interactive demo layer that mounts into the empty
+   .demo-stage boxes, plus the hero wordmark's spring-in — which is itself a
+   pure-CSS spring, driven by the plugin's own baked --ease-spring-bouncy curve.
+   ========================================================================== */
+@import "tailwindcss";
+@import "./spring/springs.generated.css";
+@import "./landing-chrome.css";
+
+/* ----------------------------------------------------------------------------
+   Demo palette — the two roles every demo speaks in:
+     · emerald = "the spring" (brand, success, the thing that moves)
+     · rose    = interactive affordance (drag me, tap me), inherited from pine
+   ------------------------------------------------------------------------- */
+:root {
+  --spring-emerald: rgb(52 211 153);
+  --spring-emerald-strong: rgb(110 231 183);
+  --spring-emerald-soft: rgb(52 211 153 / 0.16);
+  --spring-emerald-line: rgb(52 211 153 / 0.34);
+  --demo-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
+}
+
+/* ============================================================================
+   Hero wordmark — springs in on load, pure CSS.
+
+   The headline you read first is the product demoing itself: it grows and
+   overshoots using --ease-spring-bouncy, the exact linear() curve the plugin
+   bakes for `.spring-bouncy`. Zero JavaScript — the entrance has no interruption
+   or velocity to carry, so CSS is the honest (and 0 KB) tool for it.
+
+   The 0% keyframe is the hidden state, applied on first paint, so there is no
+   flash of the final wordmark before the animation runs.
+   ========================================================================== */
+@keyframes hero-wordmark-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.16em) scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.hero-title-stack {
+  transform-origin: left center;
+  animation: hero-wordmark-in 820ms var(--ease-spring-bouncy) both;
+  animation-delay: 120ms;
+}
+
+/* The eyebrow row, tagline, install chip and note ease up just after the
+   wordmark lands — a soft settle, not a spring, so the wordmark stays the one
+   thing that bounces. */
+@keyframes hero-rise {
+  from {
+    opacity: 0;
+    transform: translateY(0.6rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.masthead-top-row,
+header > p,
+.install-snippet,
+.install-snippet-note {
+  animation: hero-rise 720ms cubic-bezier(0.22, 0.7, 0.24, 1) both;
+}
+.masthead-top-row {
+  animation-delay: 40ms;
+}
+header > p {
+  animation-delay: 560ms;
+}
+.install-snippet {
+  animation-delay: 660ms;
+}
+.install-snippet-note {
+  animation-delay: 740ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-title-stack,
+  .masthead-top-row,
+  header > p,
+  .install-snippet,
+  .install-snippet-note {
+    animation: none;
+  }
+}
+
+/* ============================================================================
+   Shared demo scaffolding — helpers every mounted demo reuses.
+   ========================================================================== */
+.demo-fill {
+  position: absolute;
+  inset: 0;
+}
+.demo-center {
+  display: grid;
+  place-items: center;
+}
+.demo-hint {
+  position: absolute;
+  left: 0.75rem;
+  bottom: 0.6rem;
+  z-index: 3;
+  font-family: var(--demo-mono);
+  font-size: 0.64rem;
+  letter-spacing: 0.02em;
+  color: var(--demo-text-subtle);
+  pointer-events: none;
+  user-select: none;
+}
+.demo-replay {
+  position: absolute;
+  top: 0.6rem;
+  right: 0.6rem;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.28rem 0.55rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--demo-border);
+  background: var(--demo-panel-strong);
+  color: var(--demo-text-muted);
+  font-family: var(--demo-mono);
+  font-size: 0.66rem;
+  cursor: pointer;
+  transition:
+    color 160ms ease,
+    border-color 160ms ease;
+}
+.demo-replay:hover {
+  color: var(--demo-text-strong);
+  border-color: var(--demo-border-strong);
+}
+.demo-replay:active {
+  transform: translateY(1px);
+}
+
+/* ============================================================================
+   Section 1 — "Springs, for free" (pure CSS)
+   ========================================================================== */
+
+/* --- 01 · Overshoot toggle ------------------------------------------------ */
+.sw {
+  width: 68px;
+  height: 38px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--demo-border);
+  background: var(--demo-control-bg);
+  position: relative;
+  cursor: pointer;
+  transition: background-color 260ms ease, border-color 260ms ease;
+}
+.sw[aria-pressed="true"] {
+  background: color-mix(in oklab, var(--spring-emerald) 42%, transparent);
+  border-color: var(--spring-emerald-line);
+}
+.sw-thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  background: var(--demo-text-strong);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.45);
+  /* The overshoot rides the global spring the parameter bar bakes. */
+  transition: transform var(--demo-spring-duration, 400ms) var(--demo-spring-ease, ease);
+}
+.sw[aria-pressed="true"] .sw-thumb {
+  transform: translateX(30px);
+}
+
+/* --- 02 · Pop-open menu --------------------------------------------------- */
+.pop-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.5rem 0.9rem;
+  border-radius: var(--demo-radius-sm);
+  border: 1px solid var(--demo-border-strong);
+  background: var(--demo-control-bg);
+  color: var(--demo-text-strong);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+.pop-trigger:hover {
+  border-color: var(--spring-emerald-line);
+}
+.pop-trigger .caret {
+  font-size: 0.7rem;
+  color: var(--demo-text-muted);
+}
+/* Anchor the trigger near the top so the opened menu fits the grid cell. */
+.pop-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding-top: 2rem;
+}
+.pop-panel {
+  position: absolute;
+  top: 4rem;
+  left: 50%;
+  width: 168px;
+  padding: 0.35rem;
+  transform-origin: top center;
+  transform: translateX(-50%) scale(0.9);
+  opacity: 0;
+  pointer-events: none;
+  border-radius: var(--demo-radius-md);
+  border: 1px solid var(--demo-border-strong);
+  background: var(--demo-panel-strong);
+  box-shadow: 0 16px 40px rgb(0 0 0 / 0.55);
+  display: flex;
+  flex-direction: column;
+  z-index: 4;
+  /* Scale springs on the shared curve; opacity eases plainly so it can't
+     overshoot past 1 and flicker. */
+  transition:
+    transform var(--demo-spring-duration, 400ms) var(--demo-spring-ease, ease),
+    opacity calc(var(--demo-spring-duration, 400ms) * 0.55) ease;
+}
+.pop-panel.open {
+  transform: translateX(-50%) scale(1);
+  opacity: 1;
+  pointer-events: auto;
+}
+.pop-panel button {
+  text-align: left;
+  padding: 0.42rem 0.55rem;
+  border: 0;
+  border-radius: 0.4rem;
+  background: transparent;
+  color: var(--demo-text-primary);
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+.pop-panel button:hover {
+  background: var(--demo-control-bg);
+  color: var(--demo-text-strong);
+}
+.pop-panel button.danger {
+  color: var(--demo-accent-text);
+}
+
+/* --- 03 · Staggered reveal ------------------------------------------------ */
+.stagger-grid {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  padding: 1.1rem;
+  align-content: center;
+}
+.stagger-tile {
+  height: 30px;
+  border-radius: 7px;
+  background: var(--spring-emerald-soft);
+  border: 1px solid var(--spring-emerald-line);
+  opacity: 0;
+  transform: translateY(14px) scale(0.94);
+  /* Longhands (not the shorthand) so JS can set transition-delay per tile — the
+     shorthand would reset delay to 0 and flatten the stagger. */
+  transition-property: transform, opacity;
+  transition-duration: var(--demo-spring-duration, 400ms);
+  transition-timing-function: var(--demo-spring-ease, ease);
+}
+/* an incremental transition-delay (set by JS) + the shared spring = the stagger. */
+.stagger-tile.in {
+  opacity: 1;
+  transform: none;
+}
+
+/* --- Drag & fling --------------------------------------------------------- */
+.fling-puck {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 68px;
+  height: 68px;
+  margin: -34px 0 0 -34px;
+  border-radius: 18px;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(150deg, var(--spring-emerald-strong), var(--spring-emerald));
+  color: rgb(2 18 12);
+  box-shadow: 0 12px 30px rgb(52 211 153 / 0.3);
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  will-change: transform;
+  font-family: var(--demo-mono);
+  font-size: 0.56rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.fling-puck:active {
+  cursor: grabbing;
+}
+
+/* --- 02 · Swipe to dismiss ------------------------------------------------ */
+.swipe-list {
+  position: absolute;
+  inset: 0;
+  padding: 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.swipe-row {
+  position: relative;
+  height: 48px;
+  flex: 0 0 auto;
+  border-radius: 10px;
+  background: var(--demo-panel-strong);
+  border: 1px solid var(--demo-border);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 14px;
+  overflow: hidden;
+  cursor: grab;
+  user-select: none;
+  touch-action: pan-y;
+  will-change: transform;
+}
+.swipe-row:active {
+  cursor: grabbing;
+}
+.swipe-av {
+  width: 26px;
+  height: 26px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--spring-emerald), rgb(96 165 250));
+}
+.swipe-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.swipe-meta .l1 {
+  width: 108px;
+  height: 7px;
+  border-radius: 4px;
+  background: var(--demo-border-strong);
+}
+.swipe-meta .l2 {
+  width: 68px;
+  height: 6px;
+  border-radius: 4px;
+  background: var(--demo-border);
+}
+.swipe-row.gone {
+  pointer-events: none;
+}
+
+/* --- 03 · Bottom sheet ---------------------------------------------------- */
+.sheet {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 0;
+  height: calc(100% + 8px);
+  border-radius: 18px 18px 0 0;
+  background: var(--demo-panel-strong);
+  border: 1px solid var(--demo-border-strong);
+  border-bottom: 0;
+  box-shadow: 0 -18px 44px rgb(0 0 0 / 0.5);
+  cursor: grab;
+  touch-action: none;
+  will-change: transform;
+  z-index: 3;
+}
+.sheet:active {
+  cursor: grabbing;
+}
+.sheet-grip {
+  width: 40px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--demo-border-strong);
+  margin: 9px auto 10px;
+}
+.sheet-body {
+  padding: 0.1rem 1.15rem;
+}
+.sheet-title {
+  color: var(--demo-text-strong);
+  font-size: 0.95rem;
+  font-weight: 600;
+  margin: 0 0 0.5rem;
+}
+.sheet-row {
+  height: 26px;
+  border-radius: 8px;
+  background: var(--demo-panel-soft);
+  border: 1px solid var(--demo-border);
+  margin: 8px 0;
+}
+.sheet-row.short {
+  width: 62%;
+}
+
+/* ============================================================================
+   Live grid — one parameter bar drives every tile.
+
+   A single 3px-stroke frame wraps the parameter bar and a grid of demos. The
+   gridlines are the frame's own background showing through 3px gaps, plus a 3px
+   outer border — so every stroke is exactly 3px with no doubled borders.
+   ========================================================================== */
+.live-section {
+  margin-top: 4.5rem;
+}
+.live-section code {
+  font-family: var(--demo-mono);
+  font-size: 0.92em;
+  color: var(--spring-emerald-strong);
+}
+
+.live-panel {
+  --live-cell-bg: color-mix(in oklab, var(--demo-page-bg) 88%, var(--demo-text-primary) 12%);
+  --live-cell-edge: color-mix(in oklab, var(--spring-emerald) 18%, var(--demo-page-bg) 82%);
+  margin-top: 1.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem; /* breathing room between the parameter bar and the grid */
+}
+
+/* --- parameter bar -------------------------------------------------------- */
+.live-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  padding: 1rem 1.15rem 1.05rem;
+  background: var(--live-cell-bg);
+  border: 1px solid var(--live-cell-edge);
+  border-radius: var(--demo-radius-lg, 1rem);
+}
+.live-controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.live-modes {
+  display: inline-flex;
+  gap: 0.25rem;
+  padding: 0.2rem;
+  border-radius: 0.6rem;
+  background: var(--demo-panel-soft);
+  border: 1px solid var(--demo-border);
+}
+.live-mode {
+  padding: 0.35rem 0.7rem;
+  border: 0;
+  border-radius: 0.45rem;
+  background: transparent;
+  color: var(--demo-text-muted);
+  font-family: var(--demo-mono);
+  font-size: 0.72rem;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 140ms ease, background-color 140ms ease;
+}
+.live-mode[aria-selected="true"] {
+  color: var(--demo-page-bg);
+  background: var(--spring-emerald);
+}
+.live-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+}
+.live-class {
+  color: var(--spring-emerald-strong);
+  background: var(--demo-panel-strong);
+  border: 1px solid var(--demo-border);
+  padding: 0.32rem 0.55rem;
+  border-radius: 0.45rem;
+  font-size: 0.72rem;
+  white-space: nowrap;
+  max-width: 42vw;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.live-class::-webkit-scrollbar {
+  display: none;
+}
+.live-play {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.42rem 0.85rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--spring-emerald-line);
+  background: var(--spring-emerald-soft);
+  color: var(--spring-emerald-strong);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+.live-play:hover {
+  background: color-mix(in oklab, var(--spring-emerald) 26%, transparent);
+}
+.live-play:active {
+  transform: translateY(1px);
+}
+
+.live-sliders {
+  display: block;
+}
+.live-slider-group {
+  display: grid;
+  gap: 0.5rem;
+}
+.live-slider-group[hidden] {
+  display: none;
+}
+.live-slider {
+  display: grid;
+  grid-template-columns: 5rem 1fr 3rem;
+  align-items: center;
+  gap: 0.75rem;
+}
+.live-slider label {
+  font-family: var(--demo-mono);
+  font-size: 0.72rem;
+  color: var(--demo-text-muted);
+}
+.live-slider output {
+  font-family: var(--demo-mono);
+  font-size: 0.72rem;
+  color: var(--spring-emerald-strong);
+  text-align: right;
+}
+.live-slider input[type="range"] {
+  width: 100%;
+  height: 3px;
+  -webkit-appearance: none;
+  appearance: none;
+  border-radius: 999px;
+  background: var(--demo-border-strong);
+  cursor: pointer;
+}
+.live-slider input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--spring-emerald);
+  border: 2px solid var(--demo-page-bg);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.4);
+}
+.live-slider input[type="range"]::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border: 2px solid var(--demo-page-bg);
+  border-radius: 50%;
+  background: var(--spring-emerald);
+}
+
+/* --- the demo grid: separated 4:3 cards, no shared background ------------- */
+.live-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1.5rem; /* breathing room — the cards float on the page, no gridlines */
+}
+.live-cell {
+  display: flex;
+  flex-direction: column;
+  aspect-ratio: 4 / 3;
+  background: var(--live-cell-bg);
+  border: 1px solid var(--live-cell-edge);
+  border-radius: var(--demo-radius-lg, 1rem);
+  overflow: hidden; /* clip demo content to the rounded card */
+}
+.live-cell-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.7rem 0.85rem 0.55rem;
+}
+.live-cell-num {
+  flex: 0 0 auto;
+  color: var(--demo-text-subtle);
+  font-size: 0.7rem;
+}
+.live-cell-title {
+  flex: 1 1 auto;
+  margin: 0;
+  color: var(--demo-text-strong);
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.live-tag {
+  flex: 0 0 auto;
+  padding: 0.1rem 0.42rem;
+  border-radius: 999px;
+  border: 1px solid var(--demo-border);
+  color: var(--demo-text-subtle);
+  font-family: var(--demo-mono);
+  font-size: 0.6rem;
+  letter-spacing: 0.02em;
+}
+.live-tag[data-tier="runtime"] {
+  color: var(--spring-emerald-strong);
+  border-color: var(--spring-emerald-line);
+  background: var(--spring-emerald-soft);
+}
+/* The interactive spring demo is injected into this mount by JS. */
+.live-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0; /* let the stage shrink so the 4:3 cell isn't pushed taller */
+  overflow: hidden;
+}
+
+@media (max-width: 900px) {
+  .live-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+@media (max-width: 560px) {
+  .live-grid {
+    grid-template-columns: 1fr;
+  }
+  .live-slider {
+    grid-template-columns: 4.5rem 1fr 2.8rem;
+  }
+  .live-class {
+    max-width: 100%;
+  }
+}
+
+/* ============================================================================
+   Mobile fit-ups — the wordmark, install chip and parameter bar on phones.
+   ========================================================================== */
+
+/* "tw-spring" is two glyphs longer than tw-fade's wordmark, so it needs a
+   gentler vw scale to stay inside a narrow viewport. Caps at 8rem (unchanged on
+   desktop); only viewports below ~1024px scale down. */
+.hero-title {
+  font-size: clamp(2.4rem, 12.5vw, 8rem);
+}
+
+@media (max-width: 480px) {
+  /* The git-clone command is long; let it shrink + scroll so the copy button
+     stays pinned instead of overlapping the text. */
+  .install-command {
+    min-width: 0;
+    overflow-x: auto;
+    font-size: 0.78rem;
+    padding: 0.6rem 0.55rem;
+    scrollbar-width: none;
+  }
+  .install-command::-webkit-scrollbar {
+    display: none;
+  }
+  /* Let the parameter bar wrap cleanly instead of the mode toggle clipping. */
+  .live-controls-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .live-actions {
+    justify-content: space-between;
+  }
+}
