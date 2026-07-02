@@ -89,13 +89,38 @@ for (const cfg of CASES) {
   assert(maxErr < 1e-3, `evalAt.v == d/dt evalAt.x: ${cfg.name}`, `max err ${maxErr.toExponential(2)}`);
 }
 
-// --- 5) Frame-rate independence: same value regardless of sampling cadence --
-// A stepped integrator drifts with dt; the closed form cannot. Sample t=0.7 by
-// landing on it from coarse (12fps) and fine (240fps) grids — must be identical.
-{
-  const s = seed(CASES[0]);
-  const at = (fps: number): number => { const dt = 1 / fps; let t = 0; while (t + dt <= 0.7 - 1e-12) t += dt; return evalAt(s, 0.7).x; };
-  assert(Math.abs(at(12) - at(240)) < 1e-12, "frame-rate independent: evalAt(0.7) identical at 12fps vs 240fps");
+// --- 5) Frame-rate independence: per-frame re-seeding ≡ one direct evalAt ---
+// The runtime (src/spring/spring-core.ts) advances a spring two ways:
+//   • between interrupts _step() just EVALUATES evalAt(seed, now − t₀), so the
+//     frame rate only picks sample points — trivially cadence-proof;
+//   • every set()/setParams()/interrupt calls _reseed(), which captures a FRESH
+//     seed from the live (x, v) and restarts the clock at t = 0.
+// The property the runtime actually relies on is that re-seeding COMPOSES: a
+// chain of re-seeds from the exact (x, v) must stay on the same trajectory as a
+// single direct evaluation (the flow's semigroup property — exact velocity is
+// what makes interruption seamless). So: advance frame-by-frame, re-seeding from
+// the previous frame's (x, v) every frame — the way an interrupt storm would —
+// at coarse 12fps and fine 240fps, and demand both land on evalAt(s, 0.7).x.
+// A stepped integrator (Euler etc.) drifts with dt here; the closed form cannot.
+for (const cfg of CASES) {
+  const T = 0.7;
+  const direct = evalAt(seed(cfg), T).x;
+  const stepped = (fps: number): number => {
+    const dt = 1 / fps;
+    let x = cfg.from, v = cfg.velocity ?? 0, elapsed = 0;
+    while (elapsed < T - 1e-12) {
+      const h = Math.min(dt, T - elapsed); // last partial frame lands exactly on T
+      const s = seed({ ...cfg, from: x, velocity: v }); // the same call _reseed() makes
+      ({ x, v } = evalAt(s, h));
+      elapsed += h;
+    }
+    return x;
+  };
+  const a = stepped(12), b = stepped(240);
+  const errA = Math.abs(a - direct), errB = Math.abs(b - direct);
+  assert(errA < 1e-9 && errB < 1e-9,
+    `frame-rate independent: per-frame re-seed at 12fps & 240fps ≡ direct evalAt(${T}): ${cfg.name}`,
+    `12fps Δ=${errA.toExponential(2)}, 240fps Δ=${errB.toExponential(2)}`);
 }
 
 // --- 6) settleTime is finite, conservative, and the dual rest test holds ----
