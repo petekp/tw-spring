@@ -245,9 +245,11 @@ export function readSpringParams(el: Element): Phys {
 
 // ---- 2D transform binding --------------------------------------------------
 // Most demos move an element in x/y (plus optional scale/rotate). bindTransform
-// wires two springs to the element's `transform`, reading physics off its class
-// and — critically — setting transition-property:none so the CSS transition the
-// .spring-* class declares can't fight the per-frame writes (the jank bug).
+// wires four springs to the element's `transform` — translate x/y plus scale
+// sx/sy (non-uniform, Phase 0; rotate stays an instant modifier) — reading
+// physics off its class and — critically — setting transition-property:none so
+// the CSS transition the .spring-* class declares can't fight the per-frame
+// writes (the jank bug).
 type StyledElement = HTMLElement | SVGElement;
 
 export interface TransformBindOptions {
@@ -256,8 +258,16 @@ export interface TransformBindOptions {
   restVel?: number;
   /** opt in to the compositor handoff (default stays on the per-frame rAF path) */
   compositor?: boolean;
+  /** transform-origin (e.g. "0 0" for FLIP inversion math); default leaves CSS untouched (center) */
+  origin?: string;
   onChange?: (x: number, y: number) => void;
 }
+
+// Rest thresholds are in the CHANNEL'S units. The translate defaults (0.1px,
+// 2px/s) would be absurd for scale — 0.1 of a scale factor is a 10% size snap.
+// 0.001 scale ≈ 0.1px on a 100px element, so these are the same perceptual bar.
+const SCALE_REST_DIST = 0.001;
+const SCALE_REST_VEL = 0.02;
 
 export interface TransformSetOptions {
   /** x-axis throw velocity */
@@ -274,44 +284,65 @@ export interface TransformSetOptions {
 export interface TransformBinding {
   x: Spring;
   y: Spring;
+  /** scale channels — real springs in scale units (rest at 1) */
+  sx: Spring;
+  sy: Spring;
   el: StyledElement;
   readonly composited: boolean;
   set(tx: number, ty: number, o?: TransformSetOptions): void;
   jump(tx: number, ty: number): void;
+  /** uniform scale — setScaleXY(s, s) */
   setScale(s: number): void;
+  /** non-uniform scale (Phase 0) — springs both axes toward the targets */
+  setScaleXY(sx: number, sy: number): void;
   setRotate(deg: number): void;
+  /** park all channels at the live pose (absorbs a composited arc; paint stays put) */
   stop(): void;
+  /** stop + restore the inline styles claimed at bind time (transform is left in place) */
+  dispose(): void;
   render(): void;
 }
 
 export function bindTransform(el: StyledElement, opts: TransformBindOptions = {}): TransformBinding {
+  // Snapshot the inline styles the binding overwrites so dispose() can hand
+  // the element back with its pristine styling.
+  const prevStyle = {
+    transitionProperty: el.style.transitionProperty,
+    willChange: el.style.willChange,
+    transformOrigin: el.style.transformOrigin,
+  };
   el.style.transitionProperty = "none";
   el.style.willChange = "transform";
+  if (opts.origin != null) el.style.transformOrigin = opts.origin;
   const p = opts.params ?? readSpringParams(el);
   const restDist = opts.restDist ?? 0.1;
   const restVel = opts.restVel ?? 2;
   const common: SpringOptions = { ...p, restDist, restVel };
   const useCompositor = !!opts.compositor && COMPOSITOR_OK;
 
-  let scale = 1;
   let rotate = 0;
   let mode: "raf" | "composited" = "raf"; // "raf" (live, per-frame) | "composited" (WAAPI owns it)
   let anim: Animation | null = null;
   let seedX: Seed | null = null;
   let seedY: Seed | null = null;
+  let seedSX: Seed | null = null;
+  let seedSY: Seed | null = null;
 
   const x = makeSpring({ ...common, onChange: render });
   const y = makeSpring({ ...common, onChange: render });
+  // Scale channels: same physics, scale-unit rest thresholds, resting at 1.
+  const sx = makeSpring({ ...p, from: 1, restDist: SCALE_REST_DIST, restVel: SCALE_REST_VEL, onChange: render });
+  const sy = makeSpring({ ...p, from: 1, restDist: SCALE_REST_DIST, restVel: SCALE_REST_VEL, onChange: render });
 
-  function compose(px: number, py: number): string {
+  function compose(px: number, py: number, sxv: number, syv: number): string {
     return (
       `translate(${px.toFixed(2)}px, ${py.toFixed(2)}px)` +
-      (scale !== 1 ? ` scale(${scale.toFixed(4)})` : "") +
+      (sxv !== 1 || syv !== 1 ? ` scale(${sxv.toFixed(4)}, ${syv.toFixed(4)})` : "") +
       (rotate !== 0 ? ` rotate(${rotate.toFixed(2)}deg)` : "")
     );
   }
   function render(): void {
-    el.style.transform = compose(x.x, y.x);
+    el.style.transform = compose(x.x, y.x, sx.x, sy.x);
     opts.onChange?.(x.x, y.x);
   }
 
@@ -322,12 +353,20 @@ export function bindTransform(el: StyledElement, opts: TransformBindOptions = {}
   function absorb(): void {
     if (mode !== "composited" || !anim || !seedX || !seedY) return;
     const t = Number(anim.currentTime ?? 0) / 1000;
-    const sx = evalAt(seedX, t);
-    const sy = evalAt(seedY, t);
-    x.x = sx.x;
-    x.v = sx.v;
-    y.x = sy.x;
-    y.v = sy.v;
+    const ax = evalAt(seedX, t);
+    const ay = evalAt(seedY, t);
+    x.x = ax.x;
+    x.v = ax.v;
+    y.x = ay.x;
+    y.v = ay.v;
+    if (seedSX && seedSY) {
+      const asx = evalAt(seedSX, t);
+      const asy = evalAt(seedSY, t);
+      sx.x = asx.x;
+      sx.v = asx.v;
+      sy.x = asy.x;
+      sy.v = asy.v;
+    }
     anim.cancel();
     anim = null;
     mode = "raf";
@@ -337,38 +376,62 @@ export function bindTransform(el: StyledElement, opts: TransformBindOptions = {}
   // keyframe animation and let the rAF springs sleep. The arc now runs on the
   // compositor's timeline, so it keeps painting smoothly even while the main
   // thread is busy — the fire-and-forget settle/fling case the runtime exists for.
-  function commit(tx: number, ty: number): void {
+  function commit(tx: number, ty: number, tsx = sx.target, tsy = sy.target): void {
+    // Seed ALL channels from their live (x,v) BEFORE parking anything — a scale
+    // spring mid-flight on the rAF path must hand its momentum into the bake.
     seedX = makeSeed({ ...p, from: x.x, target: tx, velocity: x.v });
     seedY = makeSeed({ ...p, from: y.x, target: ty, velocity: y.v });
-    const durS = Math.max(settleTime(seedX, restDist, restVel), settleTime(seedY, restDist, restVel));
+    seedSX = makeSeed({ ...p, from: sx.x, target: tsx, velocity: sx.v });
+    seedSY = makeSeed({ ...p, from: sy.x, target: tsy, velocity: sy.v });
+    // Duration must cover the SLOWEST channel; scale settles against its own
+    // (scale-unit) thresholds, not the px ones.
+    const durS = Math.max(
+      settleTime(seedX, restDist, restVel),
+      settleTime(seedY, restDist, restVel),
+      settleTime(seedSX, SCALE_REST_DIST, SCALE_REST_VEL),
+      settleTime(seedSY, SCALE_REST_DIST, SCALE_REST_VEL)
+    );
     if (!Number.isFinite(durS) || durS <= 0) {
       x.jump(tx);
       y.jump(ty);
+      sx.jump(tsx);
+      sy.jump(tsy);
       return;
     }
-    // Sample the composite transform along both analytic arcs; ~one keyframe per
+    // Sample the composite transform along the analytic arcs; ~one keyframe per
     // frame (capped) with linear interpolation between, which is exact at the knots.
     const n = Math.min(60, Math.max(8, Math.ceil(durS * 60)));
     const frames: Keyframe[] = [];
     for (let i = 0; i <= n; i++) {
       const t = (durS * i) / n;
-      frames.push({ transform: compose(evalAt(seedX, t).x, evalAt(seedY, t).x), offset: i / n });
+      frames.push({
+        transform: compose(evalAt(seedX, t).x, evalAt(seedY, t).x, evalAt(seedSX, t).x, evalAt(seedSY, t).x),
+        offset: i / n,
+      });
     }
     // Park the rAF springs at their targets (dormant); the animation is the source
     // of truth until it finishes or an interrupt absorbs it back.
     x.stop();
     y.stop();
+    sx.stop();
+    sy.stop();
     x.x = tx;
     x.target = tx;
     x.v = 0;
     y.x = ty;
     y.target = ty;
     y.v = 0;
+    sx.x = tsx;
+    sx.target = tsx;
+    sx.v = 0;
+    sy.x = tsy;
+    sy.target = tsy;
+    sy.v = 0;
     const a = el.animate(frames, { duration: durS * 1000, easing: "linear", fill: "forwards" });
     anim = a;
     mode = "composited";
     a.onfinish = () => {
-      el.style.transform = compose(tx, ty); // bake the resting transform to inline style
+      el.style.transform = compose(tx, ty, tsx, tsy); // bake the resting transform to inline style
       try {
         a.cancel(); // release the compositor animation; inline style holds the pose
       } catch {
@@ -379,9 +442,44 @@ export function bindTransform(el: StyledElement, opts: TransformBindOptions = {}
     };
   }
 
+  // Non-uniform scale (Phase 0). On the rAF path this is just two spring
+  // retargets; in compositor mode any in-flight arc is absorbed first so the
+  // re-bake inherits live momentum on ALL channels, then the whole composite
+  // (translate + scale) is committed as one animation.
+  function setScaleXY(nsx: number, nsy: number): void {
+    if (!useCompositor) {
+      sx.set(nsx);
+      sy.set(nsy);
+      return;
+    }
+    const tx = x.target;
+    const ty = y.target;
+    absorb();
+    if (prefersReducedMotion()) {
+      x.jump(tx);
+      y.jump(ty);
+      sx.jump(nsx);
+      sy.jump(nsy);
+      return;
+    }
+    commit(tx, ty, nsx, nsy);
+  }
+
+  // absorb() recovers live (x,v) into SLEEPING springs — it wakes nothing, the
+  // caller must re-drive every channel or an absorbed arc freezes mid-flight.
+  // Translate is always re-driven explicitly (set/jump/commit); paths that don't
+  // retarget scale call this to resume the scale springs toward their existing
+  // targets with the carried velocity (no-op snap when already at rest).
+  function resumeScale(): void {
+    sx.set(sx.target);
+    sy.set(sy.target);
+  }
+
   return {
     x,
     y,
+    sx,
+    sy,
     el,
     get composited() {
       return mode === "composited";
@@ -395,12 +493,15 @@ export function bindTransform(el: StyledElement, opts: TransformBindOptions = {}
         absorb();
         x.set(tx, { from: o.from, velocity: o.vx ?? o.velocity });
         y.set(ty, { from: o.from, velocity: o.vy ?? o.velocity });
+        resumeScale(); // an absorbed composite arc's scale must keep flying
         return;
       }
       absorb(); // adopt the live (x,v) if an arc was already composited
       if (prefersReducedMotion()) {
         x.jump(tx);
         y.jump(ty);
+        sx.jump(sx.target); // scale isn't retargeted by set(), but an absorbed
+        sy.jump(sy.target); // mid-flight arc must not keep animating either
         return;
       }
       if (o.vx != null) x.v = o.vx;
@@ -415,16 +516,12 @@ export function bindTransform(el: StyledElement, opts: TransformBindOptions = {}
       absorb();
       x.jump(tx);
       y.jump(ty);
+      resumeScale(); // jump pins POSITION only — an absorbed scale arc resumes
     },
     setScale(s: number) {
-      scale = s;
-      if (mode === "composited") {
-        const tx = x.target;
-        const ty = y.target;
-        absorb();
-        commit(tx, ty); // re-bake: scale is sampled into the keyframes
-      } else render();
+      setScaleXY(s, s);
     },
+    setScaleXY,
     setRotate(deg: number) {
       rotate = deg;
       if (mode === "composited") {
@@ -438,6 +535,28 @@ export function bindTransform(el: StyledElement, opts: TransformBindOptions = {}
       absorb();
       x.stop();
       y.stop();
+      sx.stop();
+      sy.stop();
+      // absorb()'s anim.cancel() reverts paint to the stale pre-arc inline
+      // style, and Spring.stop() fires no onChange — without an explicit
+      // render the element teleports back to the previous resting pose while
+      // the springs correctly hold the mid-flight values. Idempotent on raf.
+      render();
+    },
+    // Release the element: park the springs at the live pose (painted stays
+    // put — freezing, not clearing) and hand back the inline styles the
+    // binding claimed at construction. The transform itself is left in place;
+    // wiping it would visibly teleport the element to its layout origin.
+    dispose() {
+      absorb();
+      x.stop();
+      y.stop();
+      sx.stop();
+      sy.stop();
+      render();
+      el.style.transitionProperty = prevStyle.transitionProperty;
+      el.style.willChange = prevStyle.willChange;
+      if (opts.origin != null) el.style.transformOrigin = prevStyle.transformOrigin;
     },
     render,
   };
