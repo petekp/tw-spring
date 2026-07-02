@@ -1,0 +1,208 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>rd2-vt — View Transitions capability day (round-2 platform spike)</title>
+<!--
+  Round-2 spike: executes the design doc's Tier-1.5 View Transitions claims
+  (docs/layout-animation-design.md §0.1) instead of asserting them from prose.
+  Driven by rd2-vt-driver.ts (playwright-core + system Chrome). Four questions:
+    Q1 spring easing on ::view-transition-group  (overshoot proves it)
+    Q2 liveness of the rest of the page during a transition (paint, not clock)
+    Q3 interrupt semantics (second startViewTransition / skipTransition)
+    Q4 input during the transition (click + hover)
+-->
+<style id="base-style">
+  html, body { margin: 0; background: #ffffff; font: 14px/1.4 system-ui; }
+  main { position: relative; width: 900px; height: 560px; }
+  /* Q1/Q3 subject: solid red box, moved by class toggles (instant unless wrapped in a VT). */
+  #box { position: absolute; left: 20px; top: 40px; width: 80px; height: 80px;
+         background: #dd1111; view-transition-name: box; }
+  body.moved  #box { left: 420px; top: 40px; }
+  body.moved2 #box { left: 220px; top: 240px; }
+  /* Q2a probe: compositor-driven CSS animation (transform), NOT view-transition-named. */
+  #spinner { position: absolute; left: 40px; top: 200px; width: 80px; height: 80px;
+             animation: spin 1s linear infinite;
+             background: conic-gradient(#0044ff 0 90deg, #ffdd00 90deg 180deg,
+                                        #00cc44 180deg 270deg, #ff00cc 270deg 360deg); }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  /* Q2b probe: main-thread paint — textContent rewritten every rAF by the ticker below. */
+  #counter { position: absolute; left: 40px; top: 300px; width: 220px; height: 30px;
+             font: 20px/30px monospace; color: #000; }
+  /* Q4 probe: click + :hover target, placed away from every box path. */
+  #btn { position: absolute; left: 620px; top: 440px; width: 160px; height: 48px; font: inherit; }
+  #btn:hover { outline: 4px solid #ff0000; }
+  /* Q2b variant: name the spinner so it gets its OWN snapshot pair — tests whether a
+     named element's ::view-transition-new is rendered live or frozen (the doc's
+     "video freezes" claim). Enabled by putting `namespin` in body.className. */
+  body.namespin #spinner { view-transition-name: spin; }
+</style>
+<style id="vt-passthrough">
+  /* Q4 variant A: the widely-cited escape hatch — let input fall through the overlay.
+     Disabled on load by the script below; the driver enables it per run. */
+  ::view-transition { pointer-events: none; }
+</style>
+<style id="unname-root">
+  /* Q4 variant B: opt the root OUT of the transition (override the UA's
+     `:root { view-transition-name: root }`) so page content stays live/hittable. */
+  :root { view-transition-name: none; }
+</style>
+<style id="vt-style">
+  /* THE CLAIM UNDER TEST: style the UA-generated group animation with one of our
+     baked spring curves (this is --ease-spring-bounce-70 from src/spring/springs.generated.css,
+     verbatim — peak 1.37223 @ 18.33%, i.e. a ~37% overshoot no default ease can produce). */
+  ::view-transition-group(box) {
+    animation-duration: var(--vt-dur, 1000ms);
+    animation-timing-function: linear(0,0.0069 0.67%,0.01532 1%,0.04138 1.67%,0.05872 2%,0.10121 2.67%,0.18202 3.67%,0.27925 4.67%,0.3883 5.67%,0.74285 8.67%,0.89385 10%,1.03033 11.33%,1.09143 12%,1.14707 12.67%,1.19688 13.33%,1.24057 14%,1.29429 15%,1.32214 15.67%,1.34369 16.33%,1.35906 17%,1.36848 17.67%,1.37223 18.33%,1.36797 19.33%,1.35307 20.33%,1.32905 21.33%,1.29757 22.33%,1.26033 23.33%,1.04473 28.33%,0.9933 29.67%,0.95936 30.67%,0.92145 32%,0.8927 33.33%,0.8734 34.67%,0.86331 36%,0.86256 37.67%,0.87617 39.67%,0.9012 41.67%,0.98139 46.67%,1.0136 49%,1.03907 51.67%,1.04997 54%,1.05131 56%,1.04658 58%,0.99551 67.33%,0.98152 72.33%,0.98294 76.67%,1.0063 89.67%,1.00604 95.67%,1);
+  }
+  ::view-transition-old(box), ::view-transition-new(box) {
+    animation-duration: var(--vt-dur, 1000ms);
+  }
+</style>
+<style id="ctrl-ease">
+  /* Q1 pixel-detector control: keep the 2s duration but force the default `ease`
+     (source order after #vt-style wins the cascade). Disabled on load. */
+  ::view-transition-group(box) { animation-timing-function: ease; }
+</style>
+</head>
+<body>
+<main>
+  <div id="box"></div>
+  <div id="spinner"></div>
+  <div id="counter">0</div>
+  <button id="btn">click me</button>
+</main>
+<script>
+(() => {
+  "use strict";
+  // default: stock behavior — variant styles off until the driver enables them
+  for (const id of ["ctrl-ease", "vt-passthrough", "unname-root"])
+    document.getElementById(id).disabled = true;
+  const S = window.__vt = {
+    supported: !!document.startViewTransition,
+    curve: (document.getElementById("vt-style").textContent.match(/linear\([^)]*\)/) || [""])[0],
+    samples: [],      // per-rAF { t, ct, transform } while a runMove() transition is active
+    rafLog: [],       // performance.now() per rAF tick while rafOn
+    rafOn: false,
+    frame: 0,         // painted by #counter every rAF (main-thread paint probe)
+    clicks: [],       // every document-level click (capture phase)
+    btnClicks: 0,
+    marks: {},        // call / callback / ready / finished timestamps for the last runMove
+    keyframes: null,  // UA keyframes of the group animation (its "from" = old snapshot transform)
+    pending: Promise.resolve("idle"),
+    current: null,
+    done: true,
+  };
+
+  // Always-on rAF ticker: drives the #counter paint probe and (when armed) the rAF log.
+  const counter = document.getElementById("counter");
+  const tick = () => {
+    S.frame++;
+    counter.textContent = String(S.frame);
+    if (S.rafOn) S.rafLog.push(performance.now());
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+
+  // Q4 listeners.
+  document.addEventListener("click", (e) => {
+    const t = e.target;
+    S.clicks.push({ t: performance.now(),
+                    targetId: (t && t.id) || "",
+                    targetTag: (t && t.tagName) || "?",
+                    x: e.clientX, y: e.clientY });
+  }, true);
+  document.getElementById("btn").addEventListener("click", () => { S.btnClicks++; });
+
+  // The group pseudo is queried off the documentElement (VT pseudo-tree root).
+  S.readGroup = () => {
+    const cs = getComputedStyle(document.documentElement, "::view-transition-group(box)");
+    return { transform: cs.transform, timing: cs.animationTimingFunction, duration: cs.animationDuration };
+  };
+  S.groupAnim = () =>
+    document.getAnimations().find((a) => a.effect && a.effect.pseudoElement === "::view-transition-group(box)") || null;
+  S.groupCt = () => { const a = S.groupAnim(); return a ? Number(a.currentTime) : null; };
+  S.groupDuration = () => {
+    const a = S.groupAnim();
+    return a && a.effect ? Number(a.effect.getComputedTiming().duration) : null;
+  };
+  S.boxRect = () => {
+    const r = document.getElementById("box").getBoundingClientRect();
+    return { x: r.x, y: r.y, w: r.width, h: r.height };
+  };
+
+  // Start a transition to body class `cls`; resolves at `ready`; samples every rAF until finished.
+  S.runMove = (cls) => {
+    S.samples = [];
+    S.keyframes = null;
+    S.marks = { call: performance.now() };
+    const vt = document.startViewTransition(() => {
+      document.body.className = cls;
+      S.marks.callback = performance.now();
+    });
+    S.current = vt;
+    S.done = false;
+    vt.ready.then(() => { S.marks.ready = performance.now(); },
+                  () => { S.marks.readyRejected = performance.now(); });
+    S.pending = vt.finished.then(
+      () => { S.marks.finished = performance.now(); S.done = true; return "finished"; },
+      (e) => { S.marks.finishedRejected = performance.now(); S.done = true; return "rejected:" + (e && e.name); });
+    const sample = () => {
+      const a = S.groupAnim();
+      S.samples.push({ t: performance.now(),
+                       ct: a ? Number(a.currentTime) : null,
+                       transform: S.readGroup().transform });
+      if (!S.keyframes && a) {
+        try { S.keyframes = a.effect.getKeyframes().map((k) => String(k.transform || "")); }
+        catch (err) { S.keyframes = ["error:" + err]; }
+      }
+      if (!S.done) requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+    return vt.ready.then(() => "ready", (e) => "ready-rejected:" + (e && e.name));
+  };
+
+  // Q3a: second startViewTransition mid-flight. Captures painted group transform
+  // immediately before the call and on the first painted frame of the second transition.
+  S.interrupt = (cls) => {
+    const first = S.current;
+    const r = {
+      beforeTransform: S.readGroup().transform,
+      beforeCt: S.groupCt(),
+      callAt: performance.now(),
+      firstFinished: "pending",
+    };
+    if (first) first.finished.then(() => { r.firstFinished = "resolved"; },
+                                   (e) => { r.firstFinished = "rejected:" + (e && e.name); });
+    const vt2 = document.startViewTransition(() => { document.body.className = cls; });
+    S.current = vt2;
+    S.pending = vt2.finished.then(() => "finished", (e) => "rejected:" + (e && e.name));
+    r.liveBoxAfterCall = S.boxRect(); // live DOM rect the instant after the 2nd call
+    return vt2.ready.then(() => new Promise((res) => {
+      requestAnimationFrame(() => {
+        r.readyAt = performance.now();
+        r.afterTransform = S.readGroup().transform;
+        r.afterCt = S.groupCt();
+        const a2 = S.groupAnim();
+        try { r.secondKeyframes = a2 ? a2.effect.getKeyframes().map((k) => String(k.transform || "")) : []; }
+        catch (err) { r.secondKeyframes = ["error:" + err]; }
+        res(r);
+      });
+    }), (e) => { r.secondReadyRejected = String(e); return r; });
+  };
+
+  // Q3b: skipTransition mid-flight; measure painted position before vs the live box after.
+  S.skipNow = () => {
+    const r = { beforeTransform: S.readGroup().transform, beforeCt: S.groupCt(), callAt: performance.now() };
+    S.current.skipTransition();
+    return new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(() => {
+      r.afterPseudoTransform = S.readGroup().transform;
+      r.afterBoxRect = S.boxRect();
+      r.afterAt = performance.now();
+      res(r);
+    })));
+  };
+})();
+</script>
+</body>
+</html>

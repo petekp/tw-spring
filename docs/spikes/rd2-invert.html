@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>rd2-invert — same-task FLIP invert: no-flash spike (design §3.1)</title>
+<!--
+  ROUND-2 SPIKE: does "mutate DOM + write inverse transform in the SAME TASK" really
+  guarantee the browser never paints the un-inverted layout (no flash frame)?
+
+  The stage: a 100×100 solid-red #box at layout top=100px. The mutation inserts a
+  400px-tall spacer <div> above it, jumping its layout top to 500px. The FLIP invert
+  writes transform:translateY(-400px) so the PAINTED top should stay 100px. A "flash"
+  is any painted frame showing the box at/near top=500 without the invert.
+
+  Conditions (select + Run, or driven by rd2-invert-driver.ts):
+    same-task               mutate + invert synchronously        → §3.1 claims NO flash
+    same-task-block-after   mutate + invert, then 100ms busy loop → still no flash
+    same-task-block-between mutate, 100ms busy loop, THEN invert  → still same task → no flash
+    microtask               invert in queueMicrotask              → still same task → no flash
+    raf                     invert in next rAF (pre-paint)        → painted flash? measure
+    double-raf              CONTROL: invert after two rAFs        → exactly 1 flash frame
+    timeout0                invert in setTimeout(0)               → racy; measure rate
+    timeout50               CONTROL: invert after setTimeout(50)  → ~3 flash frames
+
+  The fixed #ticker square flips color every rAF so the compositor produces a frame
+  every vsync — a screencast with zero flash frames then means "frames were painted
+  and none showed the un-inverted position", not "nothing was captured".
+
+  #box mirrors bindFlip's write-side guarantees (will-change:transform,
+  transform-origin:0 0, no CSS transition on transform).
+-->
+<style>
+  html, body { margin: 0; background: #fff; font: 12px/1.4 system-ui, sans-serif; }
+  #stage { padding: 100px 0 0 100px; }
+  #box {
+    width: 100px; height: 100px; background: rgb(255, 0, 0);
+    will-change: transform; transform-origin: 0 0;
+  }
+  .spacer { height: 400px; }  /* the DOM mutation: inserted before #box → +400px layout jump */
+  #ticker { position: fixed; top: 8px; right: 8px; width: 20px; height: 20px; background: rgb(0, 0, 255); }
+  #panel { position: fixed; top: 8px; left: 8px; display: flex; gap: 6px; align-items: center; }
+  #log { position: fixed; bottom: 8px; left: 8px; right: 40px; max-height: 160px; overflow: auto; color: #333; margin: 0; }
+</style>
+</head>
+<body>
+<div id="panel">
+  <select id="cond">
+    <option>same-task</option>
+    <option>same-task-block-after</option>
+    <option>same-task-block-between</option>
+    <option>microtask</option>
+    <option>raf</option>
+    <option>double-raf</option>
+    <option>timeout0</option>
+    <option>timeout50</option>
+  </select>
+  <button id="go">Run</button>
+  <button id="rst">Reset</button>
+</div>
+<div id="stage"><div id="box"></div></div>
+<div id="ticker"></div>
+<pre id="log"></pre>
+<script>
+"use strict";
+const box = document.getElementById("box");
+const stage = document.getElementById("stage");
+const condSel = document.getElementById("cond");
+const logEl = document.getElementById("log");
+const ticker = document.getElementById("ticker");
+const spacer = document.createElement("div");
+spacer.className = "spacer";
+
+const log = (s) => { logEl.textContent += s + "\n"; };
+
+// --- continuous per-frame sampler + damage ticker ---------------------------
+// Every rAF: (a) flip the ticker color so the compositor emits a frame every
+// vsync, (b) record the box's PAINTED top (getBoundingClientRect includes the
+// transform, so an un-inverted frame reads ~500, an inverted one reads ~100).
+window.__samples = [];
+let flip = false;
+(function loop() {
+  requestAnimationFrame(() => {
+    flip = !flip;
+    ticker.style.background = flip ? "rgb(0,0,255)" : "rgb(0,255,0)";
+    window.__samples.push({ t: performance.now(), top: box.getBoundingClientRect().top });
+    if (window.__samples.length > 50000) window.__samples.splice(0, 25000);
+    loop();
+  });
+})();
+
+const busy = (ms) => { const end = performance.now() + ms; while (performance.now() < end) { /* block */ } };
+
+window.__events = [];
+
+// FLIP first/last around a real DOM mutation (insert a 400px sibling above the box).
+window.__run = (cond) => {
+  const ev = { cond, t0: performance.now() };
+  window.__events.push(ev);
+
+  // FIRST: measure, then mutate.
+  const first = box.getBoundingClientRect();
+  stage.insertBefore(spacer, box);              // ← the DOM mutation (layout top: +400px)
+  ev.firstTop = first.top;
+  ev.mutT = performance.now();
+
+  // LAST + INVERT, scheduled per condition.
+  const invert = () => {
+    const last = box.getBoundingClientRect();   // forces fresh layout
+    const dy = first.top - last.top;
+    box.style.transform = `translateY(${dy}px)`;
+    ev.lastTop = last.top;
+    ev.dy = dy;
+    ev.invT = performance.now();
+    log(`${cond}: first=${ev.firstTop} last=${ev.lastTop} dy=${dy} mut→inv=${(ev.invT - ev.mutT).toFixed(2)}ms`);
+  };
+
+  switch (cond) {
+    case "same-task":               invert(); break;
+    case "same-task-block-after":   invert(); busy(100); ev.blockedMs = 100; break;
+    case "same-task-block-between": busy(100); invert(); ev.blockedMs = 100; break;
+    case "microtask":               queueMicrotask(invert); break;
+    case "raf":                     requestAnimationFrame(invert); break;
+    case "double-raf":              requestAnimationFrame(() => requestAnimationFrame(invert)); break;
+    case "timeout0":                setTimeout(invert, 0); break;
+    case "timeout50":               setTimeout(invert, 50); break;
+    default: throw new Error("unknown condition: " + cond);
+  }
+};
+
+window.__reset = () => {
+  if (spacer.parentNode) spacer.remove();
+  box.style.transform = "none";
+  return box.getBoundingClientRect().top;
+};
+
+document.getElementById("go").addEventListener("click", () => {
+  window.__run(window.__condition ?? condSel.value);
+});
+document.getElementById("rst").addEventListener("click", () => { window.__reset(); });
+</script>
+</body>
+</html>

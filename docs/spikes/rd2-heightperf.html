@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>rd2-heightperf — height-spring frame cost under CPU throttle</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 24px; background: #f5f5f4; }
+  main { width: 640px; margin: 0 auto; }
+  .card {
+    background: #fff; border: 1px solid #ddd; border-radius: 10px;
+    padding: 16px; margin-bottom: 12px; overflow: hidden;
+  }
+  .card header { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+  .avatar { width: 36px; height: 36px; border-radius: 50%; flex: none;
+            background: linear-gradient(135deg, #7c3aed, #db2777); }
+  .card h3 { margin: 0; font-size: 15px; }
+  .card .meta { font-size: 11px; color: #999; }
+  .card p { margin: 0 0 6px; font-size: 13px; line-height: 1.5; color: #444; }
+  .card .tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .card .tag { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #eef2ff; color: #4338ca; }
+  /* containment-experiment hooks (toggled from the driver via runScenario opts) */
+  .contain-layout .card { contain: layout; }
+  .cv-auto .card { content-visibility: auto; contain-intrinsic-size: auto 140px; }
+  .anim-target { transform-origin: top center; will-change: auto; }
+</style>
+</head>
+<body>
+<main id="list"></main>
+
+<script>
+"use strict";
+// ---------------------------------------------------------------------------
+// 30 realistic text cards. Paragraph lengths vary so layout is non-uniform and
+// following-sibling reflow (the cost of a px height write) shifts real text.
+// ---------------------------------------------------------------------------
+const SENTS = [
+  "Spring physics gives motion a sense of causality that duration curves never quite reach.",
+  "The closed-form solution means every frame is sampled exactly, with no integrator drift.",
+  "Layout animation is the hard case: height is a main-thread property and every write dirties flow.",
+  "A disclosure that grows by two hundred pixels moves every card below it on every single frame.",
+  "Compositor transforms are cheap but they distort text, which is why height stays the default.",
+  "Velocity carry across interruptions is the detail users feel even when they cannot name it.",
+  "The card below this one has no idea it is about to be shoved down the page sixty times a second.",
+  "Real content wraps, ragged and uneven, so reflow cost is not the synthetic constant a demo suggests.",
+];
+function buildCards(n = 30) {
+  const list = document.getElementById("list");
+  list.innerHTML = "";
+  for (let i = 0; i < n; i++) {
+    const card = document.createElement("article");
+    card.className = "card";
+    const nSents = 1 + (i % 3); // 1–3 sentences → varied natural heights
+    let body = "";
+    for (let s = 0; s < nSents; s++) body += `<p>${SENTS[(i + s) % SENTS.length]}</p>`;
+    card.innerHTML = `
+      <header><div class="avatar"></div>
+        <div><h3>Card ${i + 1} — thread title that can wrap</h3>
+        <div class="meta">updated ${i + 2} min ago · ${3 + (i % 5)} replies</div></div>
+      </header>
+      ${body}
+      <div class="tags"><span class="tag">layout</span><span class="tag">spring</span><span class="tag">rd2</span></div>`;
+    list.appendChild(card);
+  }
+}
+buildCards();
+
+// Closed-form underdamped spring, normalized 0→1, from rest.
+// k=170 c=12 m=1 (the "wobbly-ish" default regime from the design doc). This is
+// inlined ON PURPOSE: the spike measures LAYOUT cost per frame, not solver cost.
+function springProgress(t) {
+  const k = 170, c = 12, m = 1;
+  const w0 = Math.sqrt(k / m), zeta = c / (2 * Math.sqrt(k * m));
+  const wd = w0 * Math.sqrt(1 - zeta * zeta);
+  const e = Math.exp(-zeta * w0 * t);
+  return 1 - e * (Math.cos(wd * t) + ((zeta * w0) / wd) * Math.sin(wd * t));
+}
+
+// ---------------------------------------------------------------------------
+// runScenario({count, mode, durationMs, contain, listSize, probe}) → metrics.
+//  count    : how many cards animate (spread evenly through the list)
+//  mode     : 'height' (px write per frame, main-thread layout)
+//           | 'scaleY' (transform write per frame, compositor property)
+//  contain  : undefined | 'layout' (contain:layout on every card)
+//           | 'cv' (content-visibility:auto on every card)
+//  listSize : total cards in the list (default 30)
+//  probe    : undefined (natural pipeline — rAF deltas only, no reads in loop)
+//           | 'flush' (per frame: time writes + a forced style/layout flush via
+//             list.offsetHeight — a SENSITIVE direct measure of the reflow cost
+//             even when it fits inside the frame budget)
+// Measures rAF-timestamp deltas over the run plus PerformanceObserver longtasks.
+// ---------------------------------------------------------------------------
+window.runScenario = function runScenario(opts) {
+  const { count, mode, durationMs, contain, listSize, probe } = opts;
+  return new Promise((resolve, reject) => {
+    buildCards(listSize || 30); // fresh DOM every run: no leftover inline styles
+    const list = document.getElementById("list");
+    list.className = contain === "layout" ? "contain-layout" : contain === "cv" ? "cv-auto" : "";
+
+    const cards = Array.from(document.querySelectorAll(".card"));
+    const idx = [];
+    for (let i = 0; i < count; i++) idx.push(Math.floor((i * cards.length) / Math.max(count, 1)));
+    const targets = idx.map((i) => cards[i]);
+
+    // Read phase (once, before the loop — no reads inside the loop, so nothing
+    // forces synchronous layout; we measure the browser's own frame pipeline).
+    const boxes = targets.map((el) => {
+      el.classList.add("anim-target");
+      const h0 = el.offsetHeight;
+      return { el, h0, h1: h0 + 150 }; // +150px: a realistic disclosure expand
+    });
+    for (const b of boxes) if (mode === "height") b.el.style.height = b.h0 + "px";
+
+    const deltas = [];
+    const flushes = []; // probe==='flush': per-frame write+forced-flush durations
+    const longtasks = [];
+    let lt = null;
+    if (PerformanceObserver.supportedEntryTypes.includes("longtask")) {
+      lt = new PerformanceObserver((l) => { for (const e of l.getEntries()) longtasks.push(e.duration); });
+      // NOTE: .observe() is deferred until measurement actually starts (below),
+      // so the one-time initial layout of the rebuilt list is not counted.
+    }
+
+    // Pre-settle: force the fresh DOM's initial style/layout NOW and let one
+    // full frame paint before measurement starts. Without this, the first
+    // measured delta swallows the one-time initial layout/paint of the rebuilt
+    // list (a ~150ms longtask at 600 cards/6x) and poisons `worst`.
+    void list.offsetHeight;
+
+    let settleFrames = 2, startTs = null, prevTs = null;
+    function frame(ts) {
+      if (settleFrames > 0) { settleFrames--; requestAnimationFrame(frame); return; }
+      if (startTs === null) {
+        startTs = ts; prevTs = ts;
+        if (lt) lt.observe({ type: "longtask", buffered: false });
+        requestAnimationFrame(frame);
+        return;
+      }
+      deltas.push(ts - prevTs);
+      prevTs = ts;
+      const t = (ts - startTs) / 1000;
+      const p = springProgress(t);
+      // Write phase — the thing under test.
+      const w0 = probe === "flush" ? performance.now() : 0;
+      for (const b of boxes) {
+        if (mode === "height") {
+          b.el.style.height = (b.h0 + (b.h1 - b.h0) * p) + "px";
+        } else {
+          b.el.style.transform = `scaleY(${1 + ((b.h1 - b.h0) / b.h0) * p})`;
+        }
+      }
+      if (probe === "flush") {
+        // Force style recalc + layout NOW and time it. This is the marginal
+        // main-thread cost of the dirtied tree, measurable even when it is far
+        // below the frame budget (where rAF deltas saturate at the vsync floor).
+        void list.offsetHeight;
+        flushes.push(performance.now() - w0);
+      }
+      if (ts - startTs < durationMs) { requestAnimationFrame(frame); return; }
+      // done — settle observer delivery, then compute stats
+      setTimeout(() => {
+        if (lt) lt.disconnect();
+        const pct = (arr) => {
+          const s = arr.slice().sort((a, b) => a - b);
+          const q = (f) => s.length ? s[Math.min(s.length - 1, Math.floor(f * s.length))] : NaN;
+          return { p50: q(0.50), p95: q(0.95), worst: s[s.length - 1] ?? NaN };
+        };
+        const d = pct(deltas), f = pct(flushes);
+        resolve({
+          frames: deltas.length,
+          wallMs: prevTs - startTs,
+          p50: d.p50, p95: d.p95, worst: d.worst,
+          over16_7: deltas.filter((x) => x > 16.7).length,
+          over33: deltas.filter((x) => x > 33).length,
+          flushP50: f.p50, flushP95: f.p95, flushWorst: f.worst,
+          flushMean: flushes.length ? flushes.reduce((a, b) => a + b, 0) / flushes.length : NaN,
+          longtaskCount: longtasks.length,
+          longtaskTotalMs: longtasks.reduce((a, b) => a + b, 0),
+          longtaskMaxMs: longtasks.length ? Math.max(...longtasks) : 0,
+        });
+      }, 60);
+    }
+    try { requestAnimationFrame(frame); } catch (e) { reject(e); }
+  });
+};
+
+// Non-measured helper for mid-flight screenshots from the driver: kick off an
+// animation and resolve immediately so the driver can screenshot mid-spring.
+window.startAnimationOnly = function (opts) {
+  window.runScenario(opts); // fire and forget
+  return true;
+};
+</script>
+</body>
+</html>

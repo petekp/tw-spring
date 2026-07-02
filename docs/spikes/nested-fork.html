@@ -1,0 +1,360 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>spike #2 — nested-tree fork (§7 Q8)</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #0b0d10; color: #e6e8ea; font: 13px/1.4 ui-sans-serif, system-ui, sans-serif; }
+  .wrap { display: flex; gap: 20px; padding: 20px; }
+  .col { width: 380px; }
+  .title { font-weight: 600; margin: 0 0 2px; }
+  .sub { color: #8b929a; font-size: 11px; margin: 0 0 10px; height: 28px; }
+  .stage {
+    position: relative; width: 380px; height: 380px;
+    background: #111418; border: 1px solid #1d2228; border-radius: 8px; overflow: hidden;
+  }
+  /* every node: absolute at its LAST layout, origin top-left, no CSS transition (JS drives transform) */
+  .node { position: absolute; transform-origin: 0 0; will-change: transform; box-sizing: border-box; }
+  .G { background: rgba(56,72,96,.35);  border: 1px solid #3b5b86; border-radius: 8px; }
+  .P { background: rgba(52,96,74,.40);  border: 1px solid #3f8f66; border-radius: 6px; }
+  .C { background: rgba(120,70,52,.55); border: 1px solid #c8794c; border-radius: 4px; }
+  .lbl { position: absolute; top: 2px; left: 4px; font-size: 9px; color: #cfd4da; opacity: .8; }
+  /* anchor dot = C's top-left, the point we measure */
+  .dot { position: absolute; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 50%;
+         background: #ffd23f; box-shadow: 0 0 0 2px rgba(0,0,0,.4); z-index: 5; }
+  /* ghost = ideal independent per-axis screen path of C (reference) */
+  .ghost { position: absolute; border: 1.5px dashed #ffd23f; opacity: .55; border-radius: 4px; z-index: 4; pointer-events: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="col">
+    <p class="title">A — four springs, CSS-composed (no reconcile)</p>
+    <p class="sub">cheap: each node springs its own local FLIP invert; the browser composes the tree.</p>
+    <div class="stage" id="stageA">
+      <div class="node G" id="A_G"><span class="lbl">G</span>
+        <div class="node P" id="A_P"><span class="lbl">P</span>
+          <div class="node C" id="A_C"><span class="lbl">C</span></div>
+        </div>
+      </div>
+      <div class="ghost" id="A_ghost"></div>
+      <div class="dot" id="A_dot"></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="title">B — single progress + applyTreeDeltas</p>
+    <p class="sub">Motion: one scalar 0→1 per node, tree re-projected each frame. Exact nesting, one clock.</p>
+    <div class="stage" id="stageB">
+      <div class="node G" id="B_G"><span class="lbl">G</span>
+        <div class="node P" id="B_P"><span class="lbl">P</span>
+          <div class="node C" id="B_C"><span class="lbl">C</span></div>
+        </div>
+      </div>
+      <div class="ghost" id="B_ghost"></div>
+      <div class="dot" id="B_dot"></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="title">C — four springs + applyTreeDeltas (hybrid)</p>
+    <p class="sub">per-axis velocity AND exact nesting: reconcile the per-element springs each frame.</p>
+    <div class="stage" id="stageC">
+      <div class="node G" id="C_G"><span class="lbl">G</span>
+        <div class="node P" id="C_P"><span class="lbl">P</span>
+          <div class="node C" id="C_C"><span class="lbl">C</span></div>
+        </div>
+      </div>
+      <div class="ghost" id="C_ghost"></div>
+      <div class="dot" id="C_dot"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ============================================================================
+// Ported VERBATIM from src/spring/solver.ts — the library's analytical core.
+// Closed-form damped oscillator: exact position AND velocity at any t, carries
+// velocity through interruption with no seam. This makes the spike's physics
+// identical to the runtime's (and lets us do the interrupt test CSS can't).
+// ============================================================================
+var CRITICAL_BAND = 1e-3;
+function toCanonical(k, c, m) {
+  m = m > 0 ? m : 1;
+  var w0 = Math.sqrt(k / m);
+  var zeta = w0 > 0 ? c / (2 * m * w0) : 0;
+  return { w0: w0, zeta: zeta };
+}
+function regimeOf(zeta) {
+  if (Math.abs(zeta - 1) < CRITICAL_BAND) return "critical";
+  return zeta < 1 ? "under" : "over";
+}
+function solveIC(w0, zeta, y0, v0, t) {
+  var sigma = zeta * w0, regime = regimeOf(zeta);
+  if (regime === "under") {
+    var wd = w0 * Math.sqrt(1 - zeta * zeta);
+    var e = Math.exp(-sigma * t), c = Math.cos(wd * t), s = Math.sin(wd * t);
+    var A = y0, B = (v0 + sigma * y0) / wd;
+    return { y: e * (A * c + B * s), v: e * (-sigma * (A * c + B * s) + wd * (-A * s + B * c)) };
+  }
+  if (regime === "critical") {
+    var e2 = Math.exp(-w0 * t), C1 = y0, C2 = v0 + w0 * y0;
+    return { y: e2 * (C1 + C2 * t), v: e2 * (v0 - w0 * C2 * t) };
+  }
+  var beta = w0 * Math.sqrt(zeta * zeta - 1);
+  var r1 = -sigma + beta, r2 = -sigma - beta;
+  var D1 = (v0 - r2 * y0) / (r1 - r2), D2 = y0 - D1;
+  var e1 = Math.exp(r1 * t), ee2 = Math.exp(r2 * t);
+  return { y: D1 * e1 + D2 * ee2, v: D1 * r1 * e1 + D2 * r2 * ee2 };
+}
+// seed a quantity: from -> target, optional initial velocity, params (k,c,m)
+function seed(from, target, velocity, phys) {
+  var can = toCanonical(phys.k, phys.c, phys.m);
+  return { w0: can.w0, zeta: can.zeta, target: target, y0: from - target, v0: velocity || 0 };
+}
+function evalAt(s, t) {
+  var r = solveIC(s.w0, s.zeta, s.y0, s.v0, t);
+  return { x: s.target + r.y, v: r.v };
+}
+
+// ---- physics presets (exact constants from src/spring/springs.generated.css) ----
+var PHYS = {
+  snappy: { k: 223.801, c: 26.928, m: 1 },
+  gentle: { k: 76.154,  c: 17.453, m: 1 },
+  smooth: { k: 109.662, c: 20.944, m: 1 },
+};
+// Per-AXIS physics assignment — the capability Option B structurally cannot express:
+//   x = snappy (fast),  y = gentle (slow).  Anisotropic => at early t, vx >> vy.
+var AX = { x: PHYS.snappy, y: PHYS.gentle, w: PHYS.snappy, h: PHYS.snappy };
+
+// ---- the 3-level tree, in SCREEN coords (relative to a panel stage) ----
+// first = pre-layout, last = post-layout. A "reorder + grow": G grows, P drops &
+// widens, C slides right within P. C's big screen move is inherited from all 3 levels.
+var TREE = {
+  G: { first:{x:20,  y:20,  w:260, h:120}, last:{x:20,  y:20,  w:320, h:200}, parent:null },
+  P: { first:{x:36,  y:36,  w:228, h:40 }, last:{x:36,  y:140, w:288, h:56 }, parent:"G" },
+  C: { first:{x:44,  y:44,  w:40,  h:24 }, last:{x:236, y:156, w:40,  h:24 }, parent:"P" },
+};
+var ORDER = ["G", "P", "C"];
+// last-local origin (childLeft/childTop) = last.pos - parent.last.pos (stage for G)
+function lastLocal(name){ var n=TREE[name]; var p=n.parent?TREE[n.parent].last:{x:0,y:0}; return {x:n.last.x-p.x, y:n.last.y-p.y}; }
+function firstLocal(name){ var n=TREE[name]; var p=n.parent?TREE[n.parent].first:{x:0,y:0}; return {x:n.first.x-p.x, y:n.first.y-p.y}; }
+
+// redirect target for the interrupt test: C reverses hard (was moving right, now
+// target is left + far down). G, P hold. Isolates cross-axis momentum carry.
+var C_LAST2 = { x: 80, y: 300, w: 40, h: 24 };
+var T_INT = 0.08; // seconds — early, while x(snappy) is fast and y(gentle) lags
+
+// ---------------------------------------------------------------------------
+// Position DOM nodes at their LAST layout once.
+// ---------------------------------------------------------------------------
+function layoutDom(prefix){
+  ORDER.forEach(function(name){
+    var el = document.getElementById(prefix + "_" + name);
+    var ll = lastLocal(name), n = TREE[name];
+    el.style.left = ll.x + "px"; el.style.top = ll.y + "px";
+    el.style.width = n.last.w + "px"; el.style.height = n.last.h + "px";
+  });
+}
+
+// ---------------------------------------------------------------------------
+// A screen desired rect per element -> its accumulated screen affine (per axis),
+// tracking parent affine.  Affine per axis = {s, t}: local u -> s*u + t.
+// applyTreeDeltas: given parent accumulated affine Ap and desired screen rect D,
+// solve the element's CSS transform so painted == D, then return its own affine.
+// ---------------------------------------------------------------------------
+function reconcile(name, D, ApX, ApY){
+  var ll = lastLocal(name), n = TREE[name];
+  // per axis: sCss = Dsize/(lastSize*Ap.s);  tCss = (Dpos - Ap.t)/Ap.s - childLeft
+  var sX = D.w / (n.last.w * ApX.s);
+  var tX = (D.x - ApX.t) / ApX.s - ll.x;
+  var sY = D.h / (n.last.h * ApY.s);
+  var tY = (D.y - ApY.t) / ApY.s - ll.y;
+  // accumulated screen affine of this element: (Ap.s*sCss, Ap.s*(childLeft+tCss)+Ap.t)
+  var AX_ = { s: ApX.s * sX, t: ApX.s * (ll.x + tX) + ApX.t };
+  var AY_ = { s: ApY.s * sY, t: ApY.s * (ll.y + tY) + ApY.t };
+  return { css: { sX:sX, sY:sY, tX:tX, tY:tY }, AX: AX_, AY: AY_ };
+}
+// naive (model A): CSS transform = the element's own local FLIP invert; no divide.
+function naive(name, localPos, localSize, ApX, ApY){
+  var ll = lastLocal(name), n = TREE[name];
+  var sX = localSize.w / n.last.w, tX = localPos.x - ll.x;
+  var sY = localSize.h / n.last.h, tY = localPos.y - ll.y;
+  var AX_ = { s: ApX.s * sX, t: ApX.s * (ll.x + tX) + ApX.t };
+  var AY_ = { s: ApY.s * sY, t: ApY.s * (ll.y + tY) + ApY.t };
+  return { css: { sX:sX, sY:sY, tX:tX, tY:tY }, AX: AX_, AY: AY_ };
+}
+function writeCss(prefix, name, css){
+  var el = document.getElementById(prefix + "_" + name);
+  el.style.transform = "translate(" + css.tX + "px," + css.tY + "px) scale(" + css.sX + "," + css.sY + ")";
+}
+
+// ---------------------------------------------------------------------------
+// The IDEAL independent per-axis screen path of C — ground truth. What C's own
+// four screen-springs produce, uncoupled from nesting. (== model C's desired,
+// which reconcile() then delivers exactly; A/B are measured against this.)
+// ---------------------------------------------------------------------------
+function idealC(t, interrupt){
+  return springRect("C", TREE.C.first, TREE.C.last, t, interrupt);
+}
+// evaluate a per-axis-sprung screen rect for an element, first->last, with optional
+// interrupt at T_INT that re-seeds toward last2 carrying (or zeroing) velocity.
+function springRect(name, first, last, t, interrupt){
+  function q(from, to, phys, to2, carry){
+    if (!interrupt || t <= T_INT || to2 == null) {
+      return evalAt(seed(from, to, 0, phys), t);
+    }
+    var at = evalAt(seed(from, to, 0, phys), T_INT);          // state at interrupt
+    var s2 = seed(at.x, to2, carry ? at.v : 0, phys);         // re-seed toward new target
+    return evalAt(s2, t - T_INT);
+  }
+  var carry = interrupt ? interrupt.carry : false;
+  var l2 = interrupt ? interrupt.last2 : null;
+  var x = q(first.x, last.x, AX.x, l2 ? l2.x : null, carry);
+  var y = q(first.y, last.y, AX.y, l2 ? l2.y : null, carry);
+  var w = q(first.w, last.w, AX.w, l2 ? l2.w : null, carry);
+  var h = q(first.h, last.h, AX.h, l2 ? l2.h : null, carry);
+  return { x:x.x, y:y.x, w:w.x, h:h.x, vx:x.v, vy:y.v };
+}
+
+// ---------------------------------------------------------------------------
+// The three model evaluators. Each returns painted C anchor {x,y} (analytic) and
+// (optionally) writes DOM transforms. `interrupt` = {last2, carry} or null.
+// ---------------------------------------------------------------------------
+function evalModel(model, t, opts){
+  opts = opts || {};
+  var interrupt = opts.interrupt || null;
+  var prefix = opts.prefix || null;
+  var ApX = { s:1, t:0 }, ApY = { s:1, t:0 };
+  var paintedC = null;
+
+  ORDER.forEach(function(name){
+    var n = TREE[name];
+    var res;
+    if (model === "A") {
+      // per-element LOCAL springs (firstLocal -> lastLocal); C may be interrupted.
+      var fl = firstLocal(name), ll = lastLocal(name);
+      // C's interrupt target expressed in local terms (parent holds, so last2 - parentLast)
+      var l2 = null;
+      if (interrupt && name === "C") {
+        var pl = TREE[TREE.C.parent].last;
+        l2 = { x: interrupt.last2.x - pl.x, y: interrupt.last2.y - pl.y, w: interrupt.last2.w, h: interrupt.last2.h };
+      }
+      var loc = springRect(name,
+        { x:fl.x, y:fl.y, w:n.first.w, h:n.first.h },
+        { x:ll.x, y:ll.y, w:n.last.w,  h:n.last.h  },
+        t, l2 ? { last2:l2, carry:interrupt.carry } : null);
+      res = naive(name, { x:loc.x, y:loc.y }, { w:loc.w, h:loc.h }, ApX, ApY);
+    } else if (model === "C") {
+      var l2c = (interrupt && name === "C") ? { last2: interrupt.last2, carry: interrupt.carry } : null;
+      var D = springRect(name, n.first, n.last, t, l2c);
+      res = reconcile(name, D, ApX, ApY);
+    } else { // model B — single scalar progress per element, screen lerp, reconcile
+      var D2 = progressRect(name, t, (name === "C") ? interrupt : null);
+      res = reconcile(name, D2, ApX, ApY);
+    }
+    if (prefix) writeCss(prefix, name, res.css);
+    ApX = res.AX; ApY = res.AY;
+    if (name === "C") paintedC = { x: res.AX.t, y: res.AY.t }; // local(0) -> anchor
+  });
+  return paintedC;
+}
+// model B's per-element desired rect: ONE progress spring 0->1 (snappy), lerp
+// first->last. Interrupt = Motion's real behavior: snapshot current painted rect
+// as new first, restart progress 0->1 toward last2, velocity 0 (momentum dropped).
+function progressRect(name, t, interrupt){
+  var n = TREE[name];
+  function lerp(a, b, p){ return a + (b - a) * p; }
+  if (!interrupt || t <= T_INT) {
+    var p = evalAt(seed(0, 1, 0, PHYS.snappy), t).x;
+    return { x:lerp(n.first.x,n.last.x,p), y:lerp(n.first.y,n.last.y,p),
+             w:lerp(n.first.w,n.last.w,p), h:lerp(n.first.h,n.last.h,p) };
+  }
+  // snapshot painted rect at interrupt as the new "first"
+  var pAt = evalAt(seed(0, 1, 0, PHYS.snappy), T_INT).x;
+  var snap = { x:lerp(n.first.x,n.last.x,pAt), y:lerp(n.first.y,n.last.y,pAt),
+               w:lerp(n.first.w,n.last.w,pAt), h:lerp(n.first.h,n.last.h,pAt) };
+  var target = (name === "C") ? interrupt.last2 : n.last;
+  var p2 = evalAt(seed(0, 1, 0, PHYS.snappy), t - T_INT).x; // fresh tween, velocity 0
+  return { x:lerp(snap.x,target.x,p2), y:lerp(snap.y,target.y,p2),
+           w:lerp(snap.w,target.w,p2), h:lerp(snap.h,target.h,p2) };
+}
+
+// ---------------------------------------------------------------------------
+// Render a panel at time t (no interrupt) + place its ghost + anchor dot.
+// ---------------------------------------------------------------------------
+function render(model, t){
+  var prefix = model;
+  evalModel(model, t, { prefix: prefix });
+  var ideal = idealC(t, null);
+  var g = document.getElementById(prefix + "_ghost");
+  g.style.left = ideal.x + "px"; g.style.top = ideal.y + "px";
+  g.style.width = ideal.w + "px"; g.style.height = ideal.h + "px";
+  // measured painted anchor via getBoundingClientRect (DOM truth), relative to stage
+  var stage = document.getElementById("stage" + prefix).getBoundingClientRect();
+  var c = document.getElementById(prefix + "_C").getBoundingClientRect();
+  var dot = document.getElementById(prefix + "_dot");
+  dot.style.left = (c.left - stage.left) + "px"; dot.style.top = (c.top - stage.top) + "px";
+}
+function renderAll(t){ ["A","B","C"].forEach(function(m){ render(m, t); }); }
+
+// ---------------------------------------------------------------------------
+// ANALYSIS — the two decisive numbers.
+// ---------------------------------------------------------------------------
+function sweepGeom(model){
+  // max deviation of painted C anchor from the ideal independent per-axis path,
+  // over the settle (no interrupt).
+  var maxDev = 0, atT = 0, dur = 0.9, N = 900;
+  for (var i = 0; i <= N; i++) {
+    var t = dur * i / N;
+    var painted = evalModel(model, t, {});
+    var ideal = idealC(t, null);
+    var d = Math.hypot(painted.x - ideal.x, painted.y - ideal.y);
+    if (d > maxDev) { maxDev = d; atT = t; }
+  }
+  return { maxDevPx: maxDev, atT: atT };
+}
+function paintedCx(model, t, interrupt){ return evalModel(model, t, { interrupt: interrupt }).x; }
+function interruptTest(model){
+  // C reverses at T_INT. Measure painted C screen x-velocity just before vs after.
+  var carry = (model !== "B");
+  var interrupt = { last2: C_LAST2, carry: carry };
+  var h = 0.0005;
+  var before = (paintedCx(model, T_INT, interrupt) - paintedCx(model, T_INT - h, interrupt)) / h;
+  var after  = (paintedCx(model, T_INT + h, interrupt) - paintedCx(model, T_INT, interrupt)) / h;
+  return { vxBefore: before, vxAfter: after, jumpPxPerSec: Math.abs(after - before) };
+}
+function crosscheckDom(model, t){
+  // analytic painted anchor vs getBoundingClientRect — proves the CSS composition
+  // matches the math (credibility of the analytic sweep).
+  render(model, t);
+  var painted = evalModel(model, t, { prefix: model });
+  var stage = document.getElementById("stage" + model).getBoundingClientRect();
+  var c = document.getElementById(model + "_C").getBoundingClientRect();
+  return { analyticX: painted.x, domX: c.left - stage.left,
+           analyticY: painted.y, domY: c.top - stage.top,
+           dx: Math.abs(painted.x - (c.left - stage.left)),
+           dy: Math.abs(painted.y - (c.top - stage.top)) };
+}
+function analyze(){
+  var out = { geom: {}, interrupt: {}, crosscheck: {}, meta: {
+    tree: TREE, C_LAST2: C_LAST2, T_INT: T_INT,
+    C_screen_move: { dx: TREE.C.last.x - TREE.C.first.x, dy: TREE.C.last.y - TREE.C.first.y }
+  } };
+  ["A","B","C"].forEach(function(m){
+    out.geom[m] = sweepGeom(m);
+    out.interrupt[m] = interruptTest(m);
+    out.crosscheck[m] = crosscheckDom(m, 0.15);
+  });
+  return out;
+}
+
+// boot
+["A","B","C"].forEach(layoutDom);
+renderAll(0.001);
+window.render = render; window.renderAll = renderAll; window.analyze = analyze;
+window.__ready = true;
+</script>
+</body>
+</html>

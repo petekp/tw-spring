@@ -1,0 +1,187 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>spike #3 — layout-redirect velocity discrimination</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #0b0d10; color: #e6e8ea; font: 13px/1.45 ui-sans-serif, system-ui, sans-serif; }
+  .wrap { display: flex; gap: 18px; padding: 20px; }
+  .col { width: 320px; }
+  h2 { font-size: 14px; margin: 0 0 2px; }
+  .desc { color: #8b929a; font-size: 11px; margin: 0 0 8px; height: 44px; }
+  .card { background: #111418; border: 1px solid #1d2228; border-radius: 8px; padding: 10px; margin-bottom: 10px; }
+  .cap { color: #8b929a; font-size: 11px; margin: 6px 2px 0; }
+  .k { display:inline-block; width:10px; height:10px; border-radius:2px; vertical-align:-1px; margin-right:4px; }
+  .legend { font-size: 11px; margin: 4px 2px 0; }
+  .num { color:#e6e8ea; } .dim { color:#8b929a; }
+  svg { display:block; }
+</style>
+</head>
+<body>
+<div class="wrap" id="wrap"></div>
+
+<script>
+// ---- solver ported from src/spring/solver.ts (see spike #2 for the same port) ----
+var CRITICAL_BAND=1e-3;
+function toCanonical(k,c,m){m=m>0?m:1;var w0=Math.sqrt(k/m);var z=w0>0?c/(2*m*w0):0;return{w0:w0,zeta:z};}
+function regimeOf(z){if(Math.abs(z-1)<CRITICAL_BAND)return"critical";return z<1?"under":"over";}
+function solveIC(w0,z,y0,v0,t){var sig=z*w0,rg=regimeOf(z);
+  if(rg==="under"){var wd=w0*Math.sqrt(1-z*z),e=Math.exp(-sig*t),c=Math.cos(wd*t),s=Math.sin(wd*t),A=y0,B=(v0+sig*y0)/wd;
+    return{y:e*(A*c+B*s),v:e*(-sig*(A*c+B*s)+wd*(-A*s+B*c))};}
+  if(rg==="critical"){var e2=Math.exp(-w0*t),C1=y0,C2=v0+w0*y0;return{y:e2*(C1+C2*t),v:e2*(v0-w0*C2*t)};}
+  var beta=w0*Math.sqrt(z*z-1),r1=-sig+beta,r2=-sig-beta,D1=(v0-r2*y0)/(r1-r2),D2=y0-D1,e1=Math.exp(r1*t),ee2=Math.exp(r2*t);
+  return{y:D1*e1+D2*ee2,v:D1*r1*e1+D2*r2*ee2};}
+function seed(from,target,vel,ph){var c=toCanonical(ph.k,ph.c,ph.m);return{w0:c.w0,zeta:c.zeta,target:target,y0:from-target,v0:vel||0};}
+function evalAt(s,t){var r=solveIC(s.w0,s.zeta,s.y0,s.v0,t);return{x:s.target+r.y,v:r.v};}
+
+var PHYS={ snappy:{k:223.801,c:26.928,m:1} }; // crisp preset => high mid-flight velocity
+var PH=PHYS.snappy;
+var T_R=0.09;      // redirect instant (snappy is fast & high-velocity here)
+var POST=0.75;     // seconds of post-redirect motion to draw/measure
+var STEP=0.006;    // sample step
+
+// ---- scenarios: same A->B, same physics; redirect to newTarget at T_R. ----
+// Only difference between the two treatments is the velocity seed at T_R.
+var A={x:60,y:150}, B={x:250,y:150};   // rightward pre-move => velocity is +x at T_R
+var SC=[
+  { name:"Reversal", desc:"redirect BACK the way it came — the momentum-overshoot case",
+    target:{x:95,y:150} },
+  { name:"Perpendicular", desc:"redirect 90° — does the path BANK into the turn?",
+    target:{x:200,y:45} },
+  { name:"Continuation", desc:"redirect farther the SAME way — the near-invisible case",
+    target:{x:295,y:150} },
+];
+
+// pre-redirect state at time t (0..T_R): position + velocity, per axis
+function preState(t){
+  var sx=seed(A.x,B.x,0,PH), sy=seed(A.y,B.y,0,PH);
+  var ex=evalAt(sx,t), ey=evalAt(sy,t);
+  return { x:ex.x, y:ey.x, vx:ex.v, vy:ey.v };
+}
+// post-redirect trajectory sampler for a treatment ("carry" | "rest")
+function postTraj(target, treatment){
+  var s0=preState(T_R);
+  var vx0 = treatment==="carry" ? s0.vx : 0;
+  var vy0 = treatment==="carry" ? s0.vy : 0;
+  var sx=seed(s0.x,target.x,vx0,PH), sy=seed(s0.y,target.y,vy0,PH);
+  var pts=[];
+  for(var t=0;t<=POST+1e-9;t+=STEP){
+    var ex=evalAt(sx,t), ey=evalAt(sy,t);
+    pts.push({t:t, x:ex.x, y:ey.x, vx:ex.v, vy:ey.v, speed:Math.hypot(ex.v,ey.v)});
+  }
+  return { start:s0, pts:pts };
+}
+function preTraj(){
+  var pts=[];
+  for(var t=0;t<=T_R+1e-9;t+=STEP){ var s=preState(t); pts.push({t:t,x:s.x,y:s.y,speed:Math.hypot(s.vx,s.vy)}); }
+  return pts;
+}
+
+// ---- metrics ----
+function analyzeScenario(sc){
+  var carry=postTraj(sc.target,"carry"), rest=postTraj(sc.target,"rest");
+  // spatial: max separation between the two paths at equal time
+  var maxSep=0, atT=0;
+  for(var i=0;i<carry.pts.length;i++){
+    var a=carry.pts[i], b=rest.pts[i];
+    var d=Math.hypot(a.x-b.x,a.y-b.y);
+    if(d>maxSep){maxSep=d;atT=a.t;}
+  }
+  // overshoot past the redirect point along the pre-redirect motion direction (+x)
+  var start=carry.start, maxOvershoot=0;
+  for(var j=0;j<carry.pts.length;j++){ var o=carry.pts[j].x-start.x; if(o>maxOvershoot)maxOvershoot=o; }
+  // the "hitch": speed discontinuity at the redirect. carry flows from the
+  // pre-redirect speed; rest slams to 0. Report both + the drop.
+  var preSpeed=Math.hypot(start.vx,start.vy);
+  var carryStartSpeed=carry.pts[0].speed, restStartSpeed=rest.pts[0].speed;
+  return {
+    name:sc.name,
+    maxSepPx:maxSep, atT:atT,
+    overshootPx:maxOvershoot,
+    preSpeed:preSpeed, carryStartSpeed:carryStartSpeed, restStartSpeed:restStartSpeed,
+    hitchDropPx_s:preSpeed-restStartSpeed
+  };
+}
+function analyze(){ return { T_R:T_R, preSpeed:Math.hypot(preState(T_R).vx,preState(T_R).vy), scenarios:SC.map(analyzeScenario) }; }
+
+// ---- rendering: SVG onion-skin trajectories + speed-vs-time plot ----
+var NS="http://www.w3.org/2000/svg";
+function el(tag,attrs){ var e=document.createElementNS(NS,tag); for(var k in attrs) e.setAttribute(k,attrs[k]); return e; }
+function poly(pts,stroke,w,op){ return el("polyline",{points:pts.map(function(p){return p.x+","+p.y;}).join(" "),
+  fill:"none",stroke:stroke,"stroke-width":w,opacity:op,"stroke-linejoin":"round","stroke-linecap":"round"}); }
+function onion(svg,pts,color){ // dots every ~24ms; spacing encodes speed
+  for(var i=0;i<pts.length;i+=4){ var p=pts[i];
+    svg.appendChild(el("circle",{cx:p.x,cy:p.y,r:2.4,fill:color,opacity:(0.25+0.75*(1-i/pts.length)).toFixed(3)})); } }
+
+function renderScenario(sc){
+  var col=document.createElement("div"); col.className="col";
+  col.innerHTML="<h2>"+sc.name+"</h2><p class='desc'>"+sc.desc+"</p>";
+
+  // spatial card
+  var carry=postTraj(sc.target,"carry"), rest=postTraj(sc.target,"rest"), pre=preTraj();
+  var card=document.createElement("div"); card.className="card";
+  var svg=el("svg",{width:300,height:300,viewBox:"0 0 300 300"});
+  // faint grid target markers
+  svg.appendChild(el("circle",{cx:B.x,cy:B.y,r:4,fill:"none",stroke:"#3a4048","stroke-width":1})); // original target B
+  svg.appendChild(el("circle",{cx:sc.target.x,cy:sc.target.y,r:5,fill:"none",stroke:"#6b7684","stroke-width":1.5})); // new target
+  // pre-redirect path (gray)
+  svg.appendChild(poly(pre,"#5b636d",2,0.9));
+  onion(svg,pre,"#5b636d");
+  // post paths
+  svg.appendChild(poly(rest.pts,"#d0568f",2,0.9));    // from-rest = magenta
+  svg.appendChild(poly(carry.pts,"#3fb6d0",2,0.95));  // velocity-carried = cyan
+  onion(svg,rest.pts,"#d0568f");
+  onion(svg,carry.pts,"#3fb6d0");
+  // redirect marker
+  svg.appendChild(el("circle",{cx:carry.start.x,cy:carry.start.y,r:4.5,fill:"#ffd23f"}));
+  card.appendChild(svg);
+  card.insertAdjacentHTML("beforeend",
+    "<p class='legend'><span class='k' style='background:#5b636d'></span>pre-redirect"+
+    "&nbsp;&nbsp;<span class='k' style='background:#3fb6d0'></span>velocity-carried"+
+    "&nbsp;&nbsp;<span class='k' style='background:#d0568f'></span>from-rest (Motion)</p>");
+  col.appendChild(card);
+
+  // speed-vs-time plot (the hitch)
+  var m=analyzeScenario(sc);
+  var pcard=document.createElement("div"); pcard.className="card";
+  var W=300,H=110,pad=6, tMax=T_R+POST, sMax=Math.max(m.preSpeed,1)*1.05;
+  function X(t){ return pad+(t/tMax)*(W-2*pad); }
+  function Y(s){ return H-pad-(s/sMax)*(H-2*pad); }
+  var psvg=el("svg",{width:W,height:H,viewBox:"0 0 "+W+" "+H});
+  // axes baseline
+  psvg.appendChild(el("line",{x1:pad,y1:H-pad,x2:W-pad,y2:H-pad,stroke:"#2a3038","stroke-width":1}));
+  // redirect time marker
+  psvg.appendChild(el("line",{x1:X(T_R),y1:pad,x2:X(T_R),y2:H-pad,stroke:"#ffd23f","stroke-width":1,"stroke-dasharray":"3 3",opacity:0.7}));
+  // pre speed curve (gray)
+  var pre2=preTraj().map(function(p){return{x:X(p.t),y:Y(p.speed)};});
+  psvg.appendChild(poly(pre2,"#5b636d",1.6,0.9));
+  // carried & rest speed (shift post samples by T_R)
+  var cS=postTraj(sc.target,"carry").pts.map(function(p){return{x:X(T_R+p.t),y:Y(p.speed)};});
+  var rS=postTraj(sc.target,"rest").pts.map(function(p){return{x:X(T_R+p.t),y:Y(p.speed)};});
+  psvg.appendChild(poly(rS,"#d0568f",1.6,0.9));
+  psvg.appendChild(poly(cS,"#3fb6d0",1.8,0.95));
+  pcard.appendChild(psvg);
+  pcard.insertAdjacentHTML("beforeend","<p class='cap'>speed |v| vs time. At the redirect (yellow) "+
+    "from-rest drops to <b>0</b> (velocity discontinuity = the hitch); carried flows through.</p>");
+  col.appendChild(pcard);
+
+  // numbers
+  var nums=document.createElement("div"); nums.className="card";
+  nums.innerHTML="<p class='cap' style='margin-top:0'>"+
+    "max path separation <span class='num'>"+m.maxSepPx.toFixed(1)+" px</span> (@ "+m.atT.toFixed(2)+"s)<br>"+
+    "momentum overshoot past redirect <span class='num'>"+m.overshootPx.toFixed(1)+" px</span><br>"+
+    "speed at redirect: carried <span class='num'>"+m.carryStartSpeed.toFixed(0)+"</span> vs rest <span class='num'>"+m.restStartSpeed.toFixed(0)+"</span> px/s "+
+    "<span class='dim'>(hitch = "+m.hitchDropPx_s.toFixed(0)+" px/s dropped)</span></p>";
+  col.appendChild(nums);
+
+  return col;
+}
+
+var wrap=document.getElementById("wrap");
+SC.forEach(function(sc){ wrap.appendChild(renderScenario(sc)); });
+window.analyze=analyze;
+window.__ready=true;
+</script>
+</body>
+</html>
