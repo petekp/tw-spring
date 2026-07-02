@@ -170,6 +170,12 @@ export function makeSpring(o: SpringOptions = {}): Spring {
       if (Math.abs(sp.x - sp.target) < sp.restDist && Math.abs(sp.v) < sp.restVel) {
         sp.x = sp.target;
         sp.v = 0;
+        // A mid-flight halt lands here too — pin like jump() does: if the spring
+        // stays in the ticker its stale seed keeps evaluating (flies to the OLD
+        // target) while the rest check compares against the NEW one — never met,
+        // so the ticker spins forever.
+        sp._dirty = true;
+        sleep(sp);
         sp.onChange?.(sp.x, sp);
         return;
       }
@@ -458,6 +464,10 @@ export function makeVelocityTracker(windowMs = 60): VelocityTracker {
       if (hist.length < 2) return { vx: 0, vy: 0 };
       const a = hist[0];
       const b = hist[hist.length - 1];
+      // A motionless pointer fires no events, so a fast drag followed by a dead
+      // hold leaves the flick history intact — staleness is only visible on the
+      // clock. Older than the window ⇒ nothing moved recently ⇒ zero.
+      if (performance.now() - b.t > windowMs) return { vx: 0, vy: 0 };
       const dt = (b.t - a.t) / 1000;
       if (dt < 0.004) return { vx: 0, vy: 0 };
       return { vx: (b.x - a.x) / dt, vy: (b.y - a.y) / dt };
