@@ -874,10 +874,30 @@ and it converts §0.1's routing philosophy into an enforceable rule.
 | **6** | **Size-FLIP with child inverse-scale correction** — the genuinely hard part, activating the `spring-layout-size` utility stubbed in Phase 2 (compositor-friendly `scaleX/scaleY` + `scale(1/sx,1/sy)` on children; bake non-uniform scale into WAAPI handoff). **Scoped by the Phase −1 spike to scale-as-a-unit content only** (media/icons/graphics/whole-card zoom) — inverse-scale clips rather than reflows, so it is *not* a substitute for `spring-layout-height` on text/reflowing cards, which stays the default. **Perf is no longer a justification for this phase (rd2-heightperf):** at realistic scale the compositor path saves nothing measurable (height and scaleY both flawless at 12/30 cards under 6× throttle); inverse-scale is justified by *visual correctness for scale-as-a-unit content* and by pathological ~600+-element reflow scopes only — do not market it as the fast path. Ship as labeled beta. | L–XL (~1–2 wk) |
 | **7** | **0 KB static enter** (`@starting-style` + baked `linear()`) + verify harness (FLIP correctness, interrupt velocity-carry, layout-thrash budget, reduced-motion jump, unmount-promise timing) + unify plugin entry to `@import` the generated Tier-1 CSS (the standing README gap). | M (~2–3 d) |
 
-> **Status (2026-06-30): Phase −1, Phase 0, and Phase 1 are DONE.** The spikes ran (rd2-vt,
+> **Status (2026-07-01): Phase −1, Phase 0, Phase 1, and Phase 2 are DONE.** The spikes ran (rd2-vt,
 > rd2-heightperf, tree-representation), `bindTransform` has non-uniform scale + `origin`, and
 > `bindFlip` position-only is implemented, adversarially reviewed, and pinned (see the §3.6 status
-> note). Next up: Phase 2 (plugin vocabulary + passive driver).
+> note). **Phase 2 shipped** the plugin vocabulary (`spring-layout` / `spring-layout-height` /
+> `spring-layout-size` [warns] / `spring-presence` `@utility`+`@property`, `data-spring-entering`/
+> `-exiting` stacking CSS), the `layoutIntent()` reader (`core.ts`) + the runtime auto-bind scan
+> (`runtime.ts` → `bindFlip().observe()`, escape hatch `el.__twSpringLayout`), the **main-thread
+> height channel** (dormant `dh` spring activated with a reflow writer: paints `(box.h + dh)px`
+> border-box, unmasks external content changes in `_captureLast`, clears at rest — no child
+> distortion), and the **passive `ResizeObserver` driver** honouring the §3.4.1 cached-First contract
+> (the held `box` IS the continuously-refreshed First; the echo rule skips our own height writes;
+> masked content changes arrive via a child `ResizeObserver` + a `MutationObserver` on
+> `{childList, characterData, class, subtree}`). Phase 2 then went through an **adversarial review**;
+> six survivors were fixed before first commit — the load-bearing ones: the `MutationObserver` now
+> watches the **`class` attribute** (a utility toggle that moves a child's margin or the element's
+> own padding is otherwise invisible to every observer and pops at rest — filtered to `class` only,
+> never `style`, since the writer mutates `el.style` every frame and a `style` watch would echo-loop);
+> the box-sizing/overflow **clip is gated on the override being live** (tracked separately from the
+> unmask, so a same-task re-mask keeps it); and `syncChildObservation` **diffs** the child set instead
+> of `disconnect()`+re-observe-all (which wiped the RO size cache and refired every child). Pinned by
+> `verify-flip-clock.ts` pins 18–28 (fake clock + fake observers) and `verify-layout.ts` (real Chrome +
+> real `ResizeObserver`, proving pre-paint delivery ⇒ no pop, and — via the echo-storm pin — no
+> writer↔observer feedback loop). Next up: Phase 3 (group scheduler / reorders) or Phase 4
+> (presence/exit), per §5.
 
 **Recommended sequence: Phase −1 first** — the three spikes gate the two decisions that are expensive to
 reverse (size-morph → does Phase 6 exist; tree representation → §7 Q8). **Then Phase 0 + Phase 1**, the
