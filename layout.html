@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>tw-spring — layout animation</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%237dd3fc'/%3E%3C/svg%3E"
+    />
+    <style>
+      :root {
+        --bg: #0a0a0b;
+        --panel: #141416;
+        --panel-2: #1b1b1f;
+        --line: #2a2a30;
+        --ink: #ededf0;
+        --muted: #9a9aa4;
+        --faint: #6b6b76;
+        --accent: #7dd3fc;
+        --accent-2: #a5b4fc;
+      }
+      * { box-sizing: border-box; }
+      html { -webkit-text-size-adjust: 100%; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font: 15px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+        letter-spacing: -0.01em;
+      }
+      .wrap { max-width: 860px; margin: 0 auto; padding: 56px 24px 120px; }
+
+      header.page { margin-bottom: 8px; }
+      header.page h1 {
+        font-size: 30px; font-weight: 640; letter-spacing: -0.03em; margin: 0 0 10px;
+      }
+      header.page p { margin: 0; color: var(--muted); font-size: 16px; max-width: 62ch; }
+      header.page .lede em { color: var(--ink); font-style: normal; font-weight: 600; }
+      .tag {
+        display: inline-block; font: 600 11px/1 ui-monospace, monospace; letter-spacing: 0.02em;
+        color: var(--accent); background: #0e2a37; border: 1px solid #164a5f;
+        padding: 5px 9px; border-radius: 999px; margin-bottom: 18px;
+      }
+
+      section.demo {
+        margin-top: 40px; padding: 22px 22px 20px;
+        background: var(--panel); border: 1px solid var(--line); border-radius: 16px;
+      }
+      .demo-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+      .demo-head h2 { font-size: 17px; font-weight: 620; margin: 0; letter-spacing: -0.02em; }
+      .demo-head .n { color: var(--faint); font: 600 13px/1 ui-monospace, monospace; }
+      .demo-head .chan {
+        margin-left: auto; font: 600 11px/1 ui-monospace, monospace; color: var(--muted);
+        background: var(--panel-2); border: 1px solid var(--line); padding: 4px 8px; border-radius: 6px;
+      }
+      .demo p.desc { margin: 8px 0 0; color: var(--muted); font-size: 14px; max-width: 64ch; }
+      .demo p.desc em { color: var(--ink); font-style: normal; font-weight: 600; }
+
+      .controls { display: flex; gap: 8px; flex-wrap: wrap; margin: 16px 0 4px; }
+      button.btn {
+        appearance: none; cursor: pointer; font: 500 13px/1 inherit; color: var(--ink);
+        background: var(--panel-2); border: 1px solid var(--line); border-radius: 9px;
+        padding: 9px 14px; transition: background 120ms ease, border-color 120ms ease;
+      }
+      button.btn:hover { background: #26262c; border-color: #3a3a42; }
+      button.btn:active { background: #2f2f37; }
+      button.btn.primary { background: #123244; border-color: #1d5570; color: #d6f2ff; }
+      button.btn.primary:hover { background: #163e54; }
+
+      .stage { margin-top: 16px; }
+
+      /* --- tiles (reorder + modes) --- */
+      .tilegrid { display: flex; flex-wrap: wrap; gap: 10px; }
+      .tile {
+        width: 76px; height: 76px; border-radius: 12px; display: grid; place-items: center;
+        font: 700 22px/1 ui-monospace, monospace; color: #0a0a0b;
+        background: hsl(var(--h) 70% 62%);
+        box-shadow: inset 0 0 0 1px hsl(var(--h) 60% 40% / 0.5), 0 1px 0 hsl(var(--h) 60% 30% / 0.4);
+        user-select: none;
+      }
+      /* modes stage: constrained so 6 tiles form a real 3×2 grid, which then
+         collapses to a single column in list mode. Tile SIZE is constant in both
+         so it's a pure position change (clean position-only FLIP). */
+      #modes-grid { max-width: 262px; }
+      .tilegrid.list { flex-direction: column; flex-wrap: nowrap; align-items: flex-start; }
+
+      /* --- add/remove rows --- */
+      .rows { display: flex; flex-direction: column; gap: 8px; }
+      .row {
+        display: flex; align-items: center; gap: 12px; height: 52px; padding: 0 10px 0 16px;
+        background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px;
+      }
+      .row .dot { width: 10px; height: 10px; border-radius: 999px; background: hsl(var(--h) 70% 60%); flex: none; }
+      .row .label { font-weight: 550; }
+      .row .x {
+        margin-left: auto; cursor: pointer; border: none; background: transparent; color: var(--faint);
+        font-size: 18px; line-height: 1; padding: 6px 8px; border-radius: 6px;
+      }
+      .row .x:hover { color: #ff9b9b; background: #351a1a; }
+
+      /* --- expandable / grow cards --- */
+      .card {
+        background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px;
+        padding: 18px 20px; max-width: 440px;
+      }
+      .card h3 { margin: 0 0 8px; font-size: 15px; font-weight: 620; }
+      .card p { margin: 0 0 10px; color: var(--muted); font-size: 14px; }
+      .card p:last-of-type { margin-bottom: 0; }
+      .card .more { color: var(--muted); font-size: 14px; }
+      .card:not(.expanded) .more { display: none; }
+      .card .toggle { margin-top: 12px; }
+
+      /* code chip */
+      code.snippet {
+        display: block; margin-top: 18px; white-space: pre; overflow-x: auto;
+        font: 12.5px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; color: #c9d7e6;
+        background: #0c0c0e; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px;
+      }
+      code.snippet .k { color: #c792ea; }
+      code.snippet .f { color: #82aaff; }
+      code.snippet .c { color: var(--faint); }
+
+      .hint { margin-top: 14px; color: var(--faint); font-size: 12.5px; }
+      footer { margin-top: 56px; color: var(--faint); font-size: 13px; text-align: center; }
+      @media (prefers-reduced-motion: reduce) {
+        .rm-note { display: block; }
+      }
+      .rm-note { display: none; margin-top: 10px; color: var(--faint); font-size: 12.5px; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="page">
+        <span class="tag">tw-spring · layout</span>
+        <h1>Layout animation</h1>
+        <p class="lede">
+          What tw-spring does when things <em>move</em> or <em>resize</em>. Every motion below is a
+          real spring — interruptible, momentum-carrying, no keyframes or timelines. Click fast and
+          watch it redirect mid-flight rather than restart.
+        </p>
+      </header>
+
+      <!-- 1 · Reorder --------------------------------------------------------->
+      <section class="demo" id="demo-reorder">
+        <div class="demo-head">
+          <span class="n">01</span>
+          <h2>Reorder</h2>
+          <span class="chan">position</span>
+        </div>
+        <p class="desc">
+          Change the DOM order and every tile springs from where it <em>was</em> to where it
+          <em>is</em>. This is FLIP — the core move. Follow one color across a shuffle.
+        </p>
+        <div class="controls">
+          <button class="btn primary" data-reorder="shuffle">Shuffle</button>
+          <button class="btn" data-reorder="sort">Sort A–Z</button>
+          <button class="btn" data-reorder="reverse">Reverse</button>
+        </div>
+        <div class="stage"><div class="tilegrid" id="reorder-grid"></div></div>
+        <code class="snippet"><span class="k">const</span> flip = <span class="f">bindFlip</span>(tiles)
+flip.<span class="f">animate</span>(() => reorder(tiles))  <span class="c">// measures before + after, springs the delta</span></code>
+      </section>
+
+      <!-- 2 · Grid <-> List --------------------------------------------------->
+      <section class="demo" id="demo-modes">
+        <div class="demo-head">
+          <span class="n">02</span>
+          <h2>Grid&nbsp;⇄&nbsp;List</h2>
+          <span class="chan">position</span>
+        </div>
+        <p class="desc">
+          Same nodes, a totally different arrangement. Toggle the layout and they <em>fly</em>
+          between grid and column — the browser reflows instantly, the spring makes it readable.
+        </p>
+        <div class="controls">
+          <button class="btn primary" id="mode-toggle">Switch to list</button>
+        </div>
+        <div class="stage"><div class="tilegrid" id="modes-grid"></div></div>
+        <code class="snippet">flip.<span class="f">animate</span>(() => stage.classList.<span class="f">toggle</span>(<span style="color:#c3e88d">'list'</span>))</code>
+      </section>
+
+      <!-- 3 · Add / Remove ---------------------------------------------------->
+      <section class="demo" id="demo-list">
+        <div class="demo-head">
+          <span class="n">03</span>
+          <h2>Add &amp; remove</h2>
+          <span class="chan">position</span>
+        </div>
+        <p class="desc">
+          Insert or delete a row and the neighbors <em>slide</em> to open or close the gap instead
+          of snapping. The newcomer eases in; everyone else springs to their new slot.
+        </p>
+        <div class="controls">
+          <button class="btn primary" id="list-add">Add row</button>
+          <button class="btn" id="list-reset">Reset</button>
+        </div>
+        <div class="stage"><div class="rows" id="list-rows"></div></div>
+        <code class="snippet">flip.<span class="f">animate</span>(() => rows.<span class="f">insertBefore</span>(newRow, rows.firstChild))</code>
+      </section>
+
+      <!-- 4 · Expand / Collapse ----------------------------------------------->
+      <section class="demo" id="demo-expand">
+        <div class="demo-head">
+          <span class="n">04</span>
+          <h2>Expand &amp; collapse</h2>
+          <span class="chan">height</span>
+        </div>
+        <p class="desc">
+          The card springs its own <em>height</em> as content is revealed — the Phase&nbsp;2 height
+          channel. No fixed pixel targets; it measures the new natural height and springs to it.
+        </p>
+        <div class="stage">
+          <article class="card" id="expand-card">
+            <h3>Release notes — v0.2</h3>
+            <p>Layout animation lands: position FLIP plus a main-thread height channel, both driven by the same spring solver.</p>
+            <p class="more">The passive driver watches each element with a ResizeObserver and a class-attribute MutationObserver, so a height change caused by content, a class toggle, or a child resize all spring the same way. Reduced-motion callers get an instant jump instead of an arc.</p>
+            <button class="btn toggle" id="expand-toggle">Read more</button>
+          </article>
+        </div>
+        <code class="snippet"><span class="k">const</span> flip = <span class="f">bindFlip</span>(card, { axes: <span style="color:#c3e88d">'height'</span> })
+flip.<span class="f">observe</span>()  <span class="c">// then just toggle a class — it springs the height for you</span></code>
+      </section>
+
+      <!-- 5 · Content-driven (passive) ---------------------------------------->
+      <section class="demo" id="demo-grow">
+        <div class="demo-head">
+          <span class="n">05</span>
+          <h2>Content-driven</h2>
+          <span class="chan">height · passive</span>
+        </div>
+        <p class="desc">
+          <em>Zero</em> animation code on the button. <code>.observe()</code> is watching the card;
+          whenever its content changes — a paragraph appended, an image finishing load — it springs
+          to the new height on its own.
+        </p>
+        <div class="controls">
+          <button class="btn primary" id="grow-add">Add a paragraph</button>
+          <button class="btn" id="grow-reset">Reset</button>
+        </div>
+        <div class="stage">
+          <article class="card" id="grow-card">
+            <h3>Notification</h3>
+            <p>A card that reacts to whatever gets poured into it.</p>
+          </article>
+        </div>
+        <div class="rm-note">Reduced-motion is on, so these jump instead of springing — by design.</div>
+        <code class="snippet"><span class="c">// the button only appends content. the card animates itself:</span>
+<span class="f">bindFlip</span>(card, { axes: <span style="color:#c3e88d">'height'</span> }).<span class="f">observe</span>()</code>
+      </section>
+
+      <footer>bindFlip · tw-spring — pure spring physics for layout</footer>
+    </div>
+
+    <script type="module" src="/src/layout-demo.ts"></script>
+  </body>
+</html>
