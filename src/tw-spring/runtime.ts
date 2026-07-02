@@ -19,14 +19,17 @@
 // ============================================================================
 
 import { animate, inView, press, stagger } from "motion";
-import { fromComputedStyle, staggerSeconds, type Preset, type SpringIntent } from "./core.ts";
+import { fromComputedStyle, layoutIntent, staggerSeconds, type Preset, type SpringIntent } from "./core.ts";
+import { bindFlip } from "../spring/flip.ts";
 
 // `Preset` and `SpringIntent` are defined in ./core.ts (the isomorphic brain)
 // and imported above, so the vanilla runtime and the React adapter resolve a
 // class to the exact same shape — the vocabulary cannot drift.
 
 const ENTER_SELECTOR = '[class*="spring-enter-"]';
+const LAYOUT_SELECTOR = '[class*="spring-layout"]';
 const tracked = new WeakSet(); // de-dupe across the initial scan + future inserts
+const layoutTracked = new WeakSet(); // de-dupe layout binds (a re-scan must not double-bind)
 
 function prefersReducedMotion(): boolean {
   return (
@@ -67,7 +70,29 @@ function revealInstant(el: HTMLElement): void {
   el.style.transform = "none";
 }
 
-export function initTwSpring(root: ParentNode = document): { count: number } {
+// Layout auto-driver (Phase 2): bind every spring-layout element to a PASSIVE
+// FLIP controller and start observing. Height mode springs the element's own
+// height when its content changes; position-only mode is bound-and-ready (the
+// reorder trigger arrives in Phase 3). The live controller is exposed on
+// el.__twSpringLayout as the escape hatch — drop below the classes to call
+// animate()/cancel()/dispose() directly. reduced-motion is handled INSIDE the
+// controller (observe() jumps instead of arcing), so no branch is needed here.
+function initLayout(root: ParentNode): number {
+  let n = 0;
+  for (const el of root.querySelectorAll<HTMLElement>(LAYOUT_SELECTOR)) {
+    if (layoutTracked.has(el)) continue;
+    const intent = layoutIntent(el);
+    if (intent.layout !== "flip") continue; // a spring-layout-* utility without the base marker
+    layoutTracked.add(el);
+    const controller = bindFlip(el, { axes: intent.axes });
+    controller.observe();
+    (el as any).__twSpringLayout = controller;
+    n++;
+  }
+  return n;
+}
+
+export function initTwSpring(root: ParentNode = document): { count: number; layoutCount: number } {
   // (1) Tell the watchdog the runtime is alive.
   (window as any).__twSpringReady = true;
 
@@ -158,7 +183,10 @@ export function initTwSpring(root: ParentNode = document): { count: number } {
     });
   }
 
-  return { count: plan.length };
+  // (7) Layout auto-driver — passive FLIP on every spring-layout element.
+  const layoutCount = initLayout(root);
+
+  return { count: plan.length, layoutCount };
 }
 
 // Dev/testing helper: re-run every enter from its initial state, no reload.

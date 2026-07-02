@@ -113,3 +113,23 @@ export function staggerSeconds(el: Element): number | null {
   const secs = parseSeconds(getComputedStyle(el).getPropertyValue("--tw-spring-stagger"), 0);
   return secs > 0 ? secs : null;
 }
+
+// ----- Layout / FLIP intent (Phase 2) ---------------------------------------
+// The layout channel resolves like the enter channel: read the resolved
+// --tw-spring-* props, never the class string. `layout` is the driver marker
+// (only the base spring-layout utility sets it), `axes` selects the channel set,
+// and `presence` flags a keyed enter/exit container.
+export interface LayoutIntent {
+  layout: string | null; // "flip" when spring-layout is present, else null
+  axes: "position" | "height" | "size";
+  presence: boolean;
+}
+
+export function layoutIntent(el: Element): LayoutIntent {
+  const cs = getComputedStyle(el);
+  const layout = unquote(cs.getPropertyValue("--tw-spring-layout")) || null;
+  const axesRaw = unquote(cs.getPropertyValue("--tw-spring-layout-axes"));
+  const axes = axesRaw === "height" || axesRaw === "size" ? axesRaw : "position";
+  const presence = unquote(cs.getPropertyValue("--tw-spring-presence")) === "1";
+  return { layout, axes, presence };
+}

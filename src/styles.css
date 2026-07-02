@@ -37,6 +37,11 @@
 @property --tw-spring-duration { syntax: "<time>"; inherits: false; initial-value: 0ms; }
 @property --tw-spring-delay    { syntax: "<time>"; inherits: false; initial-value: 0ms; }
 @property --tw-spring-stagger  { syntax: "<time>"; inherits: true;  initial-value: 0ms; }
+/* Layout / FLIP intent (Phase 2). Same inherits:false discipline — a parent's
+   layout intent must not leak onto descendants that aren't themselves marked. */
+@property --tw-spring-layout      { syntax: "*"; inherits: false; }
+@property --tw-spring-layout-axes { syntax: "*"; inherits: false; }
+@property --tw-spring-presence    { syntax: "*"; inherits: false; }
 
 /* ----- The vocabulary: motion-* utilities ----------------------------------
    Each utility plants intent as a custom property. The runtime never parses
@@ -81,6 +86,21 @@
 @utility spring-inview { --tw-spring-trigger: "in-view"; }
 @utility spring-press  { --tw-spring-gesture: "press"; }
 
+/* ----- Layout / FLIP vocabulary (Phase 2) ----------------------------------
+   spring-layout marks an element for the passive FLIP auto-driver: the runtime
+   binds it with bindFlip().observe(), so geometry changes spring instead of
+   snapping. Default axes = position-only. Add spring-layout-height to spring the
+   element's OWN height when its content changes (main-thread reflow, siblings
+   truly move, NO child distortion). spring-layout-size is the scale-based
+   size-FLIP — it lands in Phase 6 and warns + runs position-only before then. */
+@utility spring-layout        { --tw-spring-layout: "flip"; }
+@utility spring-layout-height { --tw-spring-layout-axes: "height"; }
+@utility spring-layout-size   { --tw-spring-layout-axes: "size"; }
+
+/* Presence marker for keyed enter/exit. The stacking attributes below ship now;
+   the machinery that SETS data-spring-entering/-exiting is Phase 4. */
+@utility spring-presence { --tw-spring-presence: "1"; }
+
 /* ----- FOUC GUARD: statically-mirrored initial states ----------------------
    THE central abstraction leak the critics flagged: a guard that only hid
    opacity would let slide/scale enters flash in their FINAL position, then
@@ -108,4 +128,17 @@ html[data-tw-spring] [class*="spring-enter-scale"]    { transform: scale(0.94); 
     opacity: 1;
     transform: none;
   }
+}
+
+/* ----- Presence stacking (Phase 2 ships the CSS; Phase 4 sets the attrs) ----
+   A crossfading node is taken out of flow so its partner can occupy the same
+   grid/flex cell — the in-flow SIBLINGS collapsing into the freed space is what
+   the FLIP layer then animates. The runtime writes data-spring-exiting on the
+   outgoing node (and -entering on the incoming one when they must overlap). */
+[data-spring-exiting] {
+  position: absolute;
+  pointer-events: none;
+}
+[data-spring-entering] {
+  position: absolute;
 }
