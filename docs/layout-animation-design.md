@@ -606,6 +606,19 @@ reduce* — the walk it runs inside was there and tested all along.
 
 #### Skeleton — types and stubs, no behavior (this is design, not implementation)
 
+> **Status (2026-06-30): SUPERSEDED by the real implementation.** `src/spring/flip.ts` now ships the
+> Phase 1 position-only pipeline against these exact shapes (`FlipUnit`, `NodeReduce`, `ProjectionTree`,
+> `bindFlip`), plus decisions the sketch left open: microtask-coalesced drive with a same-task flush in
+> `animate()`, the batched measure/seed split (all Lasts before any rebase — the nested-measurement
+> hazard), and event-scoped `rawReflow`. Phase 0 (`setScaleXY` + `origin` in `bindTransform`) landed in
+> `spring-core.ts`. Both passed a standardized adversarial review (6 critics → 23 findings → 21
+> survived refutation, all applied): notable hardening — composited `stop()` must `render()` after
+> `absorb()` (paint reverts to the stale pre-arc inline style), `absorb()` callers must re-drive scale
+> (`resumeScale()` on the `{raf:true}`/`jump()` paths), reentrancy fence on `animate()`, `mutate()`
+> errors surface via the promise while the partial mutation still animates, one-binding-per-element,
+> and `dispose()` restores claimed inline styles. Pinned by `verify-flip-clock.ts` (17 closed-form
+> clock tests), `verify-flip.ts` (browser integration), `verify-transform.ts` (Phase 0 + review pins).
+
 ```ts
 // src/spring/flip.ts — SKETCH. Types + stubs only. Phase 0.
 import { makeSpring, type Spring } from "./spring-core.ts";
@@ -860,6 +873,11 @@ and it converts §0.1's routing philosophy into an enforceable rule.
 | **5** | **Shared-element morph — two co-primary paths** (§0.1). *VT lane* (cheap, for static/leaf/top-level/one-shot swaps): assign `view-transition-name`s, wrap the swap in `startViewTransition()`, style `::view-transition-group(*)` with baked `linear()` — **executed (rd2-vt): the curve applies exactly** (0.00 px painted deviation; per-call duration via an inherited `--vt-dur` custom property). Ship the lane with two measured guardrails: **feature-gate on `linear()` support**, not VT presence (Chrome 111–112 has VT without `linear()`), and because the document is **input-dead for the full transition**, keep VT-lane durations short *or* emit the two-rule interactivity hatch (`::view-transition{pointer-events:none}` **plus** `:root{view-transition-name:none}`) when no root crossfade is needed — the popular single-rule tip silently fails on Chrome 149. *Registry lane* (for the live/interruptible/concurrent morphs VT can't serve): `layoutId` registry (`src/tw-spring/shared-layout.ts`), **driven** by `register`/`claim` hooks (adapter or intercepted nav), *not* a passive scanner (§3.4, `FEASIBILITY.md:74`); snapshot store, retain-on-unmount, claim-on-mount morph/crossfade; scroll/transformed-ancestor coordinate handling. | S VT lane / L registry lane (~1–2 d + ~4–6 d) |
 | **6** | **Size-FLIP with child inverse-scale correction** — the genuinely hard part, activating the `spring-layout-size` utility stubbed in Phase 2 (compositor-friendly `scaleX/scaleY` + `scale(1/sx,1/sy)` on children; bake non-uniform scale into WAAPI handoff). **Scoped by the Phase −1 spike to scale-as-a-unit content only** (media/icons/graphics/whole-card zoom) — inverse-scale clips rather than reflows, so it is *not* a substitute for `spring-layout-height` on text/reflowing cards, which stays the default. **Perf is no longer a justification for this phase (rd2-heightperf):** at realistic scale the compositor path saves nothing measurable (height and scaleY both flawless at 12/30 cards under 6× throttle); inverse-scale is justified by *visual correctness for scale-as-a-unit content* and by pathological ~600+-element reflow scopes only — do not market it as the fast path. Ship as labeled beta. | L–XL (~1–2 wk) |
 | **7** | **0 KB static enter** (`@starting-style` + baked `linear()`) + verify harness (FLIP correctness, interrupt velocity-carry, layout-thrash budget, reduced-motion jump, unmount-promise timing) + unify plugin entry to `@import` the generated Tier-1 CSS (the standing README gap). | M (~2–3 d) |
+
+> **Status (2026-06-30): Phase −1, Phase 0, and Phase 1 are DONE.** The spikes ran (rd2-vt,
+> rd2-heightperf, tree-representation), `bindTransform` has non-uniform scale + `origin`, and
+> `bindFlip` position-only is implemented, adversarially reviewed, and pinned (see the §3.6 status
+> note). Next up: Phase 2 (plugin vocabulary + passive driver).
 
 **Recommended sequence: Phase −1 first** — the three spikes gate the two decisions that are expensive to
 reverse (size-morph → does Phase 6 exist; tree representation → §7 Q8). **Then Phase 0 + Phase 1**, the
