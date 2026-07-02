@@ -93,6 +93,19 @@ import type { Phys } from "./solver.ts";
 const prefersReducedMotion = (): boolean =>
   typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
+// gBCR is VIEWPORT-relative, so its top-left moves with page scroll even when an
+// element is stationary in the document. The passive driver caches First across
+// time — and thus across scroll events — so its position reflow (L0 − Last) would
+// otherwise pick up the scroll delta and spring the element by that amount (a
+// first-trigger jump ∝ scrollY). Measuring in DOCUMENT space (gBCR + page scroll)
+// is scroll-invariant: the offset cancels when scroll is unchanged (the imperative
+// path captures First+Last in one tick) and nets out correctly when it changed
+// (the passive path). RESIDUAL: only PAGE scroll is added — an element inside a
+// nested scroll container that scrolls between First and Last still leaks that
+// container's delta; the common case (page scroll) is covered.
+const pageScroll = (): { x: number; y: number } =>
+  typeof window !== "undefined" ? { x: window.scrollX, y: window.scrollY } : { x: 0, y: 0 };
+
 // ---- structural observer shapes (injected via globalThis; DOM-lib-free) ------
 // The passive driver reads ResizeObserver/MutationObserver off globalThis at
 // observe() time, so a Node clock test installs stubs and never touches the DOM
@@ -282,13 +295,14 @@ export function makeFlipUnit(el: HTMLElement, opts: FlipUnitOptions = {}): FlipU
   function measure(): Box {
     const r = el.getBoundingClientRect();
     const a = ancestorDelta();
+    const s = pageScroll(); // document-space top-left — keeps the cached First scroll-invariant (see pageScroll)
     // Height recovery mirrors position. While our override is LIVE the border-box
     // is forced to (layout + dh), so subtract dh to recover the layout height.
     // When the override is cleared — at rest, or freshly unmasked at the top of
     // _captureLast — gBCR IS the natural layout height, read it straight. Position
     // mode keeps dh dormant (value 0), so this collapses to r.height there.
     const h = heightMode && overrideLive ? r.height - dh.value : r.height;
-    return { x: r.left - dx.value - a.dx, y: r.top - dy.value - a.dy, w: r.width, h };
+    return { x: r.left + s.x - dx.value - a.dx, y: r.top + s.y - dy.value - a.dy, w: r.width, h };
   }
 
   let box: Box = measure(); // cold-start box: held from construction so layoutBox() never reads mid-walk
