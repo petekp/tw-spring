@@ -52,6 +52,38 @@
 //  17. Standalone makeFlipUnit conformance: first/last/desired/onFrame drive a
 //      caller-owned writer through the exact closed-form trajectory.
 //
+// Phase 2 pins (height channel + passive ResizeObserver driver):
+//  18. Imperative height: axes:"height" content grow springs the painted HEIGHT
+//      along the closed form, settles at the natural height, clears the override.
+//      The clip (box-sizing:border-box + overflow:hidden) is claimed ONLY while
+//      the override is live and released at rest (no idle clipping — survivor S3).
+//  19. Passive first observation (§3.4.1 cached-First): the initial RO delivery is
+//      a no-op; a content grow → NO pop (inverted in the same task) → closed-form
+//      to the new height. The cold-start box IS the cached First.
+//  20. Passive mid-flight SECOND resize (settle-gated-cache killer): a second grow
+//      arriving before rest — via the masked-content path (child-RO AND the
+//      childList MutationObserver) — is seam-continuous with velocity CARRIED. A
+//      settle-gated cache would pop by the first delta here.
+//  21. Echo rule: pumping the flight WHILE delivering RO every frame does not
+//      perturb the trajectory (our own height writes are height-only echoes,
+//      skipped) — yet a WIDTH change under a live override DOES redirect (real).
+//  22. Reduced-motion passive: a content change jumps to the new height with no
+//      frames, override cleared, ticker asleep (§3.5 — jump()s, no arc).
+//  23. data-spring-flip lifecycle: absent at rest, present through the flight,
+//      removed at settle — both the imperative and passive paths.
+//  24. disconnect() halts observation (a later grow fires nothing); observe() is
+//      idempotent; dispose() restores height/box-sizing/overflow and drops the attr.
+//
+// Phase 2 adversarial-review survivors (2026-07):
+//  25. Masked ATTRIBUTE-driven height change (a class toggle that moves a child's
+//      margin or the element's own padding/font) reaches the driver via the
+//      MutationObserver's class attribute channel — seam-continuous, no pop (S1/S2).
+//  26. A no-op subtree mutation forces NO spurious child-RO fire — syncChild-
+//      Observation diffs the set instead of disconnect + re-observe-all (S4).
+//  27. The reduced-motion imperative branch clears the event-scoped reflow, so no
+//      stale parent reflow is read cross-unit by a later out-of-band redirect (S5).
+//  28. axes:"size" warns exactly once per bind (the makeFlipUnit dup dropped, S6).
+//
 // Run: node scripts/verify-flip-clock.ts
 
 import { seed, evalAt, type Phys } from "../src/spring/solver.ts";
@@ -105,18 +137,37 @@ interface FakeEl {
   style: Record<string, string>;
   _layout: { x: number; y: number };
   _w: number;
-  _h: number;
+  _h: number; // NATURAL (content) border-box height — what gBCR reports when no override
   _parent: FakeEl | null;
+  _children: FakeEl[];
+  _attrs: Record<string, string>;
+  children: FakeEl[];
   getBoundingClientRect(): { left: number; top: number; width: number; height: number; right: number; bottom: number };
   contains(other: FakeEl): boolean;
+  setAttribute(name: string, value: string): void;
+  removeAttribute(name: string): void;
+  hasAttribute(name: string): boolean;
 }
 function makeEl(x: number, y: number, w = 100, h = 40, parent: FakeEl | null = null): FakeEl {
   const el: FakeEl = {
-    style: {},
+    // Mirror CSSStyleDeclaration: an UNSET property reads back as "" (not
+    // undefined), so a style snapshot/restore round-trips exactly like the DOM.
+    style: new Proxy({} as Record<string, string>, {
+      get: (t, k: string) => (k in t ? t[k] : ""),
+      set: (t, k: string, v: string) => {
+        t[k] = v;
+        return true;
+      },
+    }),
     _layout: { x, y },
     _w: w,
     _h: h,
     _parent: parent,
+    _children: [],
+    _attrs: {},
+    get children() {
+      return el._children;
+    },
     getBoundingClientRect() {
       let tx = 0;
       let ty = 0;
@@ -129,13 +180,29 @@ function makeEl(x: number, y: number, w = 100, h = 40, parent: FakeEl | null = n
       }
       const left = el._layout.x + tx;
       const top = el._layout.y + ty;
-      return { left, top, width: el._w, height: el._h, right: left + el._w, bottom: top + el._h };
+      // An inline height override forces the BORDER-BOX height (box-sizing:
+      // border-box, which bindFlip claims in height mode) regardless of content
+      // — this is exactly what MASKS external natural-height changes mid-flight.
+      // Cleared → gBCR reports the natural content height (_h).
+      const hStyle = el.style.height;
+      const height = hStyle ? parseFloat(hStyle) : el._h;
+      return { left, top, width: el._w, height, right: left + el._w, bottom: top + height };
     },
     contains(other: FakeEl) {
       for (let e: FakeEl | null = other; e; e = e._parent) if (e === el) return true;
       return false;
     },
+    setAttribute(name, value) {
+      el._attrs[name] = value;
+    },
+    removeAttribute(name) {
+      delete el._attrs[name];
+    },
+    hasAttribute(name) {
+      return name in el._attrs;
+    },
   };
+  if (parent) parent._children.push(el);
   return el;
 }
 const painted = (el: FakeEl): { x: number; y: number } => {
@@ -191,11 +258,162 @@ async function traceError(
   return { maxErr, frames };
 }
 
-// import AFTER the rAF shim is installed
+const paintedH = (el: FakeEl): number => el.getBoundingClientRect().height;
+
+// --- fake ResizeObserver / MutationObserver -------------------------------------
+// The passive driver reads these off globalThis at observe() time, so installing
+// stubs here (before the flip import) lets the clock suite drive the passive path
+// with zero DOM. Faithful semantics that MATTER for the echo rule: a real
+// ResizeObserver fires ONLY for targets whose border-box actually changed since
+// the last delivery — deliverRO() reproduces that (per-observer last-size cache),
+// so our writer's own height writes surface as height-only ECHO fires and an
+// unchanged child never spuriously fires. Delivery is manual (deliverRO/deliverMO)
+// to stay lockstep with the fake clock.
+interface ROEntry {
+  target: FakeEl;
+  borderBoxSize: { inlineSize: number; blockSize: number }[];
+  contentRect: { width: number; height: number };
+}
+class FakeResizeObserver {
+  static all: FakeResizeObserver[] = [];
+  cb: (entries: ROEntry[]) => void;
+  targets = new Set<FakeEl>();
+  last = new Map<FakeEl, string>();
+  constructor(cb: (entries: ROEntry[]) => void) {
+    this.cb = cb;
+    FakeResizeObserver.all.push(this);
+  }
+  observe(t: FakeEl): void {
+    this.targets.add(t);
+  }
+  unobserve(t: FakeEl): void {
+    this.targets.delete(t);
+    this.last.delete(t);
+  }
+  // Real RO.disconnect() unobserves everything but leaves the observer reusable
+  // (syncChildObservation disconnects then re-observes). So it just clears state
+  // — an observer with no targets simply never fires again until re-observed.
+  disconnect(): void {
+    this.targets.clear();
+    this.last.clear();
+  }
+}
+class FakeMutationObserver {
+  static all: FakeMutationObserver[] = [];
+  cb: () => void;
+  live = false;
+  opts: { childList?: boolean; subtree?: boolean; characterData?: boolean; attributes?: boolean; attributeFilter?: string[] } = {};
+  constructor(cb: () => void) {
+    this.cb = cb;
+    FakeMutationObserver.all.push(this);
+  }
+  observe(_target?: unknown, opts: FakeMutationObserver["opts"] = {}): void {
+    this.live = true;
+    this.opts = opts;
+  }
+  disconnect(): void {
+    this.live = false;
+  }
+}
+(globalThis as any).ResizeObserver = FakeResizeObserver;
+(globalThis as any).MutationObserver = FakeMutationObserver;
+
+// Deliver a ResizeObserver batch: fire each live observer with ONLY the targets
+// whose border-box changed since its last delivery (real RO semantics). Returns
+// the number of observers that fired (0 ⇒ nothing changed ⇒ genuine no-op).
+function deliverRO(): number {
+  let fired = 0;
+  for (const obs of FakeResizeObserver.all) {
+    if (obs.targets.size === 0) continue;
+    const entries: ROEntry[] = [];
+    for (const t of obs.targets) {
+      const r = t.getBoundingClientRect();
+      const key = `${r.width}x${r.height}`;
+      if (obs.last.get(t) !== key) {
+        obs.last.set(t, key);
+        entries.push({
+          target: t,
+          borderBoxSize: [{ inlineSize: r.width, blockSize: r.height }],
+          contentRect: { width: r.width, height: r.height },
+        });
+      }
+    }
+    if (entries.length) {
+      fired++;
+      obs.cb(entries);
+    }
+  }
+  return fired;
+}
+function deliverMO(): void {
+  for (const obs of FakeMutationObserver.all) if (obs.live) obs.cb();
+}
+// A class ATTRIBUTE mutation fires ONLY observers that asked to watch attributes
+// — the DOM contract the masked-margin/self-box fix relies on. Before the fix the
+// MO is registered without `attributes`, so this fires nothing (the masked change
+// is invisible → pop); after, it reaches the driver. (The real MO filters on
+// `class` only; this fake models the attribute-watch bit, which that filter sets.)
+function deliverMOAttr(): number {
+  let fired = 0;
+  for (const obs of FakeMutationObserver.all) {
+    if (obs.live && obs.opts.attributes) {
+      fired++;
+      obs.cb();
+    }
+  }
+  return fired;
+}
+function resetObservers(): void {
+  FakeResizeObserver.all.length = 0;
+  FakeMutationObserver.all.length = 0;
+}
+
+// import AFTER the rAF shim + observer stubs are installed
 const { bindFlip, makeFlipUnit } = await import("../src/spring/flip.ts");
 
 const PARAMS: Phys = { stiffness: 170, damping: 20, mass: 1 };
 const TOL = 0.011; // style writes round px to 2 decimals
+
+// Sample painted HEIGHT frame-by-frame against finalH + evalAt (the writer paints
+// box.h + dh, box.h = finalH after the rebase). Same anchor + snap convention as
+// traceError. An optional hook runs AFTER each frame (before sampling) so a pin
+// can interleave deliverRO() and prove the echo storm never perturbs the curve.
+async function traceHeight(
+  el: FakeEl,
+  fps: number,
+  finalH: number,
+  sd: ReturnType<typeof seed>,
+  hook?: () => void | Promise<void>,
+  limitMs = 6000
+): Promise<{ maxErr: number; frames: number }> {
+  let maxErr = 0;
+  let frames = 0;
+  let t0: number | null = null;
+  const start = CLOCK;
+  let snapped = false;
+  while (pending && CLOCK - start < limitMs) {
+    await pumpFrames(1, fps);
+    if (hook) {
+      await hook();
+      await Promise.resolve(); // let any (mis)scheduled redirect microtask flush
+    }
+    if (!pending) break;
+    if (t0 === null) t0 = CLOCK;
+    frames++;
+    const t = (CLOCK - t0) / 1000;
+    const h = paintedH(el);
+    if (!snapped) {
+      const a = evalAt(sd, t);
+      if (Math.abs(a.x) < REST_DIST && Math.abs(a.v) < REST_VEL) snapped = true;
+      else {
+        maxErr = Math.max(maxErr, Math.abs(h - (finalH + a.x)));
+        continue;
+      }
+    }
+    maxErr = Math.max(maxErr, Math.abs(h - finalH));
+  }
+  return { maxErr, frames };
+}
 
 // === 1) same-task invert + closed-form faithfulness (60fps) =====================
 {
@@ -690,6 +908,366 @@ const TOL = 0.011; // style writes round px to 2 decimals
   await pumpUntilAsleep(CLOCK + 6000, 60);
   assert(painted(el).x === 240 && el.style.transform === "", "17. standalone unit settles at the new layout, transform cleared");
   unit.dispose();
+}
+
+// === 18) imperative HEIGHT channel: closed-form trajectory + clip lifecycle =====
+// The clip (box-sizing:border-box + overflow:hidden) is claimed ONLY while the
+// override is live and released at rest — an idle spring-layout-height element
+// must not clip its own dropdowns/tooltips/focus rings (survivor S3). Prior
+// non-default values prove the claim AND the restore, not just clearing to "".
+{
+  resetClock();
+  resetObservers();
+  const el = makeEl(0, 0, 100, 100); // natural height 100
+  el.style.boxSizing = "content-box"; // prior inline values → prove claim + restore
+  el.style.overflow = "visible";
+  const f = bindFlip(el as unknown as HTMLElement, { params: PARAMS, axes: "height" });
+  assert(
+    el.style.boxSizing === "content-box" && el.style.overflow === "visible",
+    "18. height bind does NOT claim the clip at bind (no idle clipping)",
+    `${el.style.boxSizing} | ${el.style.overflow}`
+  );
+  const before = paintedH(el);
+  void f.animate(() => {
+    el._h = 160; // content grows 100 → 160
+  });
+  assert(
+    el.style.boxSizing === "border-box" && el.style.overflow === "hidden",
+    "18. override going live claims box-sizing:border-box + overflow:hidden (clip while squashing)",
+    `${el.style.boxSizing} | ${el.style.overflow}`
+  );
+  const h0 = paintedH(el);
+  assert(Math.abs(h0 - before) < TOL, "18. height inverted in the SAME task as the mutation (no flash)", `${h0.toFixed(2)} vs ${before}`);
+  const tr = await traceHeight(el, 60, 160, seed({ ...PARAMS, from: -60, target: 0, velocity: 0 }));
+  assert(tr.maxErr < TOL && tr.frames >= 10, "18. painted height traces the closed form (dh −60→0)", `max err ${tr.maxErr.toFixed(4)}px over ${tr.frames} frames`);
+  await pumpUntilAsleep(CLOCK + 6000, 60);
+  assert(paintedH(el) === 160, "18. settles at the natural height exactly", `${paintedH(el)}`);
+  assert(el.style.height === "", "18. height override cleared at rest (natural flow resumes)", JSON.stringify(el.style.height));
+  assert(
+    el.style.boxSizing === "content-box" && el.style.overflow === "visible",
+    "18. clip RELEASED at rest — box-sizing/overflow restored (idle element does not clip)",
+    `${el.style.boxSizing} | ${el.style.overflow}`
+  );
+  assert(pending === null, "18. ticker asleep after the height settle");
+  f.dispose();
+  assert(el.style.boxSizing === "content-box" && el.style.overflow === "visible", "18. dispose leaves the restored prior styling intact", `${el.style.boxSizing} | ${el.style.overflow}`);
+}
+
+// === 19) passive first observation: cached First, NO pop (§3.4.1) ================
+{
+  resetClock();
+  resetObservers();
+  const el = makeEl(0, 0, 100, 100);
+  const f = bindFlip(el as unknown as HTMLElement, { params: PARAMS, axes: "height" });
+  f.observe();
+  const firedInit = deliverRO(); // real RO fires once on observe with the initial size
+  await micro();
+  assert(
+    firedInit === 1 && paintedH(el) === 100 && pending === null && el.style.height === "",
+    "19. initial RO delivery is a no-op (border-box matches cached First — nothing to invert)",
+    `fired ${firedInit}, painted ${paintedH(el)}`
+  );
+  const before = paintedH(el); // 100
+  el._h = 150; // content grows — observer fires AFTER the change
+  deliverRO();
+  await micro(); // the driver's redirect + same-task flush
+  const h0 = paintedH(el);
+  assert(Math.abs(h0 - before) < TOL, "19. passive first observation: NO pop (inverted same-task from the cached First)", `${h0.toFixed(2)} vs ${before}`);
+  const tr = await traceHeight(el, 60, 150, seed({ ...PARAMS, from: -50, target: 0, velocity: 0 }));
+  assert(tr.maxErr < TOL && tr.frames >= 10, "19. passive height traces the closed form (dh −50→0)", `max err ${tr.maxErr.toFixed(4)}px over ${tr.frames} frames`);
+  await pumpUntilAsleep(CLOCK + 6000, 60);
+  assert(paintedH(el) === 150 && el.style.height === "", "19. passive height settles at the new natural height, override cleared", `${paintedH(el)}`);
+  f.dispose();
+}
+
+// === 20) passive MID-FLIGHT second resize: the settle-gated-cache killer ==========
+// A second grow arriving before rest, through the MASKED-content path (child-RO
+// then the childList MutationObserver). A settle-gated First would still be the
+// ORIGINAL rect and pop by the first delta; the continuously-refreshed box does not.
+{
+  resetClock();
+  resetObservers();
+  const el = makeEl(0, 0, 100, 100);
+  const child = makeEl(0, 0, 100, 100, el); // content child (drives child-RO)
+  const f = bindFlip(el as unknown as HTMLElement, { params: PARAMS, axes: "height" });
+  f.observe();
+  // Growth 1 — start the flight (override not yet live: el-RO catches it).
+  el._h = 200;
+  child._h = 200;
+  deliverRO();
+  await micro();
+  await pumpFrames(6, 60); // fly partway — override now live, real velocity
+  const vBefore = f.units[0].velocity().vh;
+  const hBefore = paintedH(el);
+  assert(Math.abs(vBefore) > 50, "20. mid-flight point has real height velocity", `${vBefore.toFixed(0)}px/s`);
+
+  // Growth 2 — MASKED (override live ⇒ el-RO can't see _h move). child-RO catches it.
+  el._h = 300;
+  child._h = 300;
+  const fired = deliverRO();
+  await micro();
+  const hAfter = paintedH(el);
+  assert(fired >= 1, "20. child-RO fires on the masked content growth (el-RO stays silent)", `fired ${fired}`);
+  assert(Math.abs(hAfter - hBefore) < TOL, "20. mid-flight second resize is seam-continuous (NO pop)", `Δ${Math.abs(hAfter - hBefore).toFixed(4)}px`);
+
+  // velocity CARRIED through the resize (distinct from Motion's velocity:0 restart)
+  const dhNow = paintedH(el) - f.units[0].layoutBox().h;
+  const vNow = f.units[0].velocity().vh;
+  const carried = seed({ ...PARAMS, from: dhNow, target: 0, velocity: vNow });
+  const rest = seed({ ...PARAMS, from: dhNow, target: 0, velocity: 0 });
+  let divergence = 0;
+  for (let t = 0; t < 1; t += 1 / 60) divergence = Math.max(divergence, Math.abs(evalAt(carried, t).x - evalAt(rest, t).x));
+  const trC = await traceHeight(el, 60, 300, carried);
+  assert(trC.maxErr < TOL && trC.frames >= 10, "20. post-redirect height path == CARRIED-velocity closed form", `max err ${trC.maxErr.toFixed(4)}px over ${trC.frames} frames`);
+  assert(divergence > 3, "20. carried height path diverges from the velocity:0 path (momentum through resize)", `${divergence.toFixed(1)}px`);
+  await pumpUntilAsleep(CLOCK + 6000, 60);
+  assert(paintedH(el) === 300 && el.style.height === "", "20. resize sequence settles at the final natural height", `${paintedH(el)}`);
+  f.dispose();
+}
+
+// === 20b) childList MutationObserver path: masked STRUCTURAL growth ===============
+{
+  resetClock();
+  resetObservers();
+  const el = makeEl(0, 0, 100, 100);
+  makeEl(0, 0, 100, 100, el); // initial child
+  const f = bindFlip(el as unknown as HTMLElement, { params: PARAMS, axes: "height" });
+  f.observe();
+  el._h = 180; // start a flight
+  deliverRO();
+  await micro();
+  await pumpFrames(4, 60); // override live, mid-flight
+  const hBefore = paintedH(el);
+  makeEl(0, 0, 100, 60, el); // APPEND a child (a childList mutation) — masked by the override
+  el._h = 240; // natural height grows with it
+  deliverMO();
+  await micro();
+  const hAfter = paintedH(el);
+  assert(Math.abs(hAfter - hBefore) < TOL, "20b. childList MutationObserver path: masked structural growth is seam-continuous", `Δ${Math.abs(hAfter - hBefore).toFixed(4)}px`);
+  await pumpUntilAsleep(CLOCK + 6000, 60);
+  assert(paintedH(el) === 240 && el.style.height === "", "20b. settles at the final natural height after the structural growth", `${paintedH(el)}`);
+  f.dispose();
+}
+
+// === 21) echo rule: our own height writes never feed back =========================
+{
+  resetClock();
+  resetObservers();
+  const el = makeEl(0, 0, 100, 100);
+  const f = bindFlip(el as unknown as HTMLElement, { params: PARAMS, axes: "height" });
+  f.observe();
+  el._h = 180;
+  deliverRO();
+  await micro();
+  // Fly the WHOLE arc while delivering RO every frame. Each frame our writer moves
+  // the border-box height → el-RO fires a height-only entry → must be classified as
+  // our own echo and skipped. A perturbed curve (or runaway feedback) fails here.
+  const tr = await traceHeight(el, 60, 180, seed({ ...PARAMS, from: -80, target: 0, velocity: 0 }), () => {
+    deliverRO();
+  });
+  assert(tr.maxErr < TOL && tr.frames >= 10, "21. echo storm (RO delivered every frame) does NOT perturb the trajectory", `max err ${tr.maxErr.toFixed(4)}px over ${tr.frames} frames`);
+  await pumpUntilAsleep(CLOCK + 6000, 60);
+  assert(paintedH(el) === 180, "21. echo-stormed flight still settles exactly", `${paintedH(el)}`);
+
+  // A WIDTH change under a live override is never our doing → a REAL redirect.
+  el._h = 240;
+  deliverRO();
+  await micro();
+  await pumpFrames(4, 60); // override live, mid-flight
+  const hb = paintedH(el);
+  el._w = 130; // width moves — the height writer never does this
+  const fired = deliverRO();
+  await micro();
+  assert(fired >= 1, "21. a width change under a live override fires the observer");
+  assert(f.units[0].layoutBox().w === 130, "21. width change is treated as REAL (redirected — box width updated)", `${f.units[0].layoutBox().w}`);
+  assert(Math.abs(paintedH(el) - hb) < 1.0, "21. the width-change redirect keeps height continuous", `Δ${Math.abs(paintedH(el) - hb).toFixed(3)}px`);
+  await pumpUntilAsleep(CLOCK + 6000, 60);
+  f.dispose();
+}
+
+// === 22) reduced-motion passive: jump to the new height, no arc (§3.5) ============
+{
+  resetClock();
+  resetObservers();
+  (globalThis as any).window = { matchMedia: (q: string) => ({ matches: /reduce/.test(q) }) };
+  const el = makeEl(0, 0, 100, 100);
+  const f = bindFlip(el as unknown as HTMLElement, { params: PARAMS, axes: "height" });
+  f.observe();
+  el._h = 170;
+  deliverRO();
+  await micro();
+  assert(paintedH(el) === 170, "22. reduced-motion passive jumps straight to the new height (no arc)", `${paintedH(el)}`);
+  assert(el.style.height === "", "22. reduced-motion leaves no override (natural flow)", JSON.stringify(el.style.height));
+  assert(pending === null, "22. reduced-motion schedules no frames", `pending ${pending !== null}`);
+  f.dispose();
+  delete (globalThis as any).window;
+}
+
+// === 23) data-spring-flip lifecycle (imperative + passive) ========================
+{
+  resetClock();
+  resetObservers();
+  const el = makeEl(0, 0);
+  const f = bindFlip(el as unknown as HTMLElement, { params: PARAMS });
+  assert(!el.hasAttribute("data-spring-flip"), "23. no data-spring-flip at rest");
+  void f.animate(() => {
+    el._layout = { x: 200, y: 0 };
+  });
+  assert(el.hasAttribute("data-spring-flip"), "23. data-spring-flip present during the flight (imperative)");
+  await pumpUntilAsleep(CLOCK + 6000, 60);
+  assert(!el.hasAttribute("data-spring-flip"), "23. data-spring-flip removed at settle");
+  f.dispose();
+
+  resetObservers();
+  const el2 = makeEl(0, 0, 100, 100);
+  const g = bindFlip(el2 as unknown as HTMLElement, { params: PARAMS, axes: "height" });
+  g.observe();
+  el2._h = 150;
+  deliverRO();
+  await micro();
+  assert(el2.hasAttribute("data-spring-flip"), "23. data-spring-flip present during a passive flight");
+  await pumpUntilAsleep(CLOCK + 6000, 60);
+  assert(!el2.hasAttribute("data-spring-flip"), "23. data-spring-flip removed after the passive settle");
+  g.dispose();
+}
+
+// === 24) disconnect halts observation; observe idempotent; dispose restores =======
+{
+  resetClock();
+  resetObservers();
+  const el = makeEl(0, 0, 100, 100);
+  el.style.boxSizing = "content-box"; // prior inline values to prove restore
+  el.style.overflow = "visible";
+  const f = bindFlip(el as unknown as HTMLElement, { params: PARAMS, axes: "height" });
+  assert(el.style.boxSizing === "content-box" && el.style.overflow === "visible", "24. height bind leaves the clip unclaimed (override-scoped, not bind-scoped)");
+  f.observe();
+  const roCount = FakeResizeObserver.all.length;
+  f.observe(); // idempotent
+  assert(FakeResizeObserver.all.length === roCount, "24. observe() is idempotent (no duplicate observers)", `${FakeResizeObserver.all.length} vs ${roCount}`);
+  f.disconnect();
+  el._h = 200;
+  const fired = deliverRO();
+  await micro();
+  assert(
+    fired === 0 && paintedH(el) === 200 && pending === null,
+    "24. disconnect() halts observation (a later grow fires nothing, no animation)",
+    `fired ${fired}, painted ${paintedH(el)}`
+  );
+  f.dispose();
+  assert(
+    el.style.boxSizing === "content-box" && el.style.overflow === "visible" && el.style.height === "",
+    "24. dispose restores box-sizing/overflow/height exactly",
+    `${el.style.boxSizing} | ${el.style.overflow} | ${JSON.stringify(el.style.height)}`
+  );
+}
+
+// === 25) masked ATTRIBUTE-driven height change: caught via the MO attr channel ===
+// Survivor S1/S2: a CLASS toggle that grows the element's OWN natural height
+// (padding/font/line-height) — or a child's MARGIN — resizes no border-box and
+// mutates no node/text, so it reaches neither el-RO (echo-skipped under the live
+// override) nor child-RO nor the childList/characterData MO. Only the class
+// attribute channel sees it; without it the masked growth is dropped and POPS
+// when the override clears at rest. (We watch `class` only, not `style` — a
+// `style` watch would echo our own per-frame writer; a direct inline-style layout
+// change is the documented residual, caught by the at-rest el-RO rescue instead.)
+{
+  resetClock();
+  resetObservers();
+  const el = makeEl(0, 0, 100, 100);
+  const f = bindFlip(el as unknown as HTMLElement, { params: PARAMS, axes: "height" });
+  f.observe();
+  el._h = 180; // start a flight (override not yet live: el-RO catches it)
+  deliverRO();
+  await micro();
+  await pumpFrames(4, 60); // override live, mid-flight
+  const hBefore = paintedH(el);
+  // Masked self-box growth via a class toggle: natural height jumps, but the
+  // border-box is masked by the override, there is no child, and no node/text
+  // mutation — a class ATTRIBUTE mutation is the only signal.
+  el._h = 260;
+  const firedAttr = deliverMOAttr();
+  await micro();
+  const hAfter = paintedH(el);
+  assert(firedAttr === 1, "25. the MutationObserver watches the class attribute (attribute mutation reaches the driver)", `fired ${firedAttr}`);
+  assert(Math.abs(hAfter - hBefore) < TOL, "25. masked attribute-driven height change is seam-continuous (NO pop at rest)", `Δ${Math.abs(hAfter - hBefore).toFixed(4)}px`);
+  await pumpUntilAsleep(CLOCK + 6000, 60);
+  assert(paintedH(el) === 260 && el.style.height === "", "25. settles at the new natural height after the masked attribute change", `${paintedH(el)}`);
+  f.dispose();
+}
+
+// === 26) no-op subtree mutation does NOT force a spurious child-RO fire ===========
+// Survivor S4: syncChildObservation diffs the child set instead of disconnect +
+// re-observe-all, so a mutation that changes no child's border-box (and adds/
+// removes nothing) preserves the RO last-size cache → the next RO delivery reports
+// no change. A blanket disconnect would wipe the cache and refire every child.
+{
+  resetClock();
+  resetObservers();
+  const el = makeEl(0, 0, 100, 100);
+  makeEl(0, 0, 100, 100, el); // one child
+  const f = bindFlip(el as unknown as HTMLElement, { params: PARAMS, axes: "height" });
+  f.observe();
+  deliverRO(); // seed the RO last-size caches (el + child)
+  await micro();
+  assert(pending === null, "26. at rest after the initial observation");
+  // A subtree mutation that leaves every child's border-box unchanged and adds/
+  // removes nothing (e.g. a text/attribute edit). It redirects 0-delta (fine) —
+  // the defect is a SPURIOUS child-RO fire on the NEXT delivery.
+  deliverMO();
+  await micro();
+  const spurious = deliverRO();
+  await micro();
+  assert(spurious === 0, "26. no-op mutation leaves the child-RO size cache intact (no spurious fire)", `fired ${spurious}`);
+  assert(pending === null, "26. no spurious redirect woke the ticker");
+  f.dispose();
+}
+
+// === 27) reduced-motion imperative animate clears event-scoped reflow ============
+// Survivor S5: the reduced-motion branch must _clearReflow() like the non-reduced
+// seed sweep and the passive branch — else a moved unit's stale rawReflow is read
+// by a later out-of-band child redirect() via ancestorReflow (a cross-unit phantom
+// seed → pop). Pin 9 covers the view-level pop for the non-reduced path; this pins
+// the same event-scoped invariant on the reduced branch.
+{
+  resetClock();
+  resetObservers();
+  (globalThis as any).window = { matchMedia: (q: string) => ({ matches: /reduce/.test(q) }) };
+  const parent = makeEl(0, 0, 300, 200);
+  const child = makeEl(20, 10, 80, 30, parent);
+  const f = bindFlip([parent, child] as unknown as HTMLElement[], { params: PARAMS });
+  await f.animate(() => {
+    parent._layout = { x: 100, y: 0 }; // parent moves → nonzero reflow captured
+    child._layout = { x: 120, y: 10 };
+  });
+  assert(painted(parent).x === 100 && painted(child).x === 120, "27. reduced-motion jumps to the new layout (no arc)", `parent ${painted(parent).x}, child ${painted(child).x}`);
+  const pr = (f.units[0] as unknown as { _rawReflow: { dx: number; dy: number } })._rawReflow;
+  const cr = (f.units[1] as unknown as { _rawReflow: { dx: number; dy: number } })._rawReflow;
+  assert(
+    pr.dx === 0 && pr.dy === 0 && cr.dx === 0 && cr.dy === 0,
+    "27. event-scoped reflow cleared after the reduced-motion land (no stale cross-unit seed)",
+    `parent (${pr.dx}, ${pr.dy}) child (${cr.dx}, ${cr.dy})`
+  );
+  f.dispose();
+  delete (globalThis as any).window;
+}
+
+// === 28) axes:"size" warns exactly once per bind (not doubled) ===================
+// Survivor S6: bindFlip is the single author-facing entry and warns once; the
+// makeFlipUnit warning was removed so an N-element bind no longer emits 2N.
+{
+  resetClock();
+  resetObservers();
+  const warnings: string[] = [];
+  const origWarn = console.warn;
+  console.warn = (...args: unknown[]) => {
+    warnings.push(String(args[0]));
+  };
+  const el = makeEl(0, 0);
+  const f = bindFlip(el as unknown as HTMLElement, { axes: "size", params: PARAMS });
+  console.warn = origWarn;
+  assert(warnings.length === 1, "28. axes:'size' warns exactly ONCE per element (not doubled by makeFlipUnit)", `${warnings.length} warnings`);
+  assert(/size/.test(warnings[0] ?? ""), "28. the size warning names the Phase-6 deferral", warnings[0]);
+  f.dispose();
 }
 
 console.log(`\n${failed ? "✗ verify-flip-clock FAILED" : "✓ verify-flip-clock passed"}`);

@@ -13,6 +13,45 @@
 // on {x, y, w, h} whose value is (painted − layout) in px and whose target is
 // ALWAYS 0 — "animate the delta to extinction". Position-only drives {x, y};
 // {w, h} exist dormant so Phase 2/6 activate channels, not a new representation.
+//
+// PHASE 2 additions (docs §5 row 2, §3.4.1):
+//
+// 4. HEIGHT CHANNEL (axes: "height") — activates dh with a REFLOW writer: the
+//    drive stage paints `height: box.h + dh` px and clears it at rest, so
+//    descendants and siblings move by real layout flow, no distortion. The
+//    override claims box-sizing:border-box (so the px we paint IS the border-box
+//    we recover by subtraction) and overflow:hidden (clip the squash, don't
+//    spill) ONLY WHILE IT IS LIVE — both are restored at rest so an idle element
+//    never clips its own dropdowns/tooltips/focus rings. Recovery stays
+//    subtraction (h_layout = gBCR.height − dh.value) with ONE caveat: an inline
+//    override MASKS external natural-height changes from gBCR, so _captureLast
+//    unmasks (clears the override, reads, leaves it off — the same-task flush
+//    re-writes the freshly composed height before anything paints). Height does
+//    NOT compose down the ancestor chain the way translations do — flow already
+//    moves descendants when a height paints — so no ancestorReflow term on dh.
+//
+// 5. PASSIVE DRIVER (observe()/disconnect()) — the §3.4.1 cached-First contract
+//    is STRUCTURAL here: the unit's held `box` is refreshed inside every
+//    _captureLast, and redirect() means "treat the current DOM as Last against
+//    the held box" — so handling an observation IS unit.redirect(), and the
+//    cache refresh after every handled observation (never settle-gated) comes
+//    for free. ECHO RULE: while the height override is live, external height
+//    changes are masked, so an el-target ResizeObserver fire can only be our
+//    own writer's echo — skipped without a single measurement — unless the
+//    WIDTH moved (never ours ⇒ real). Masked content changes reach us through
+//    the OTHER observers: a child ResizeObserver (a tracked child's border-box
+//    moved) and a MutationObserver watching {childList, characterData, the CLASS
+//    attribute, subtree}. The class channel is load-bearing — a utility toggle
+//    that changes a child's MARGIN (or the element's own padding/font/line-
+//    height) moves the natural height WITHOUT resizing any child's border-box and
+//    without a node/text mutation, so without it that change would be invisible
+//    to every observer and pop when the override clears at rest. We watch `class`
+//    ONLY, never `style`: the writer mutates el.style every override frame, so a
+//    `style` watch would echo-loop (write → MO → redirect → write). A direct
+//    inline-style layout change on a masked element is the residual — not caught
+//    mid-flight, it lands via the at-rest el-RO rescue as a deferred animation.
+//    Misclassified edge fires degrade to a no-op redirect (0-delta snap + cache
+//    refresh), never a pop.
 // FLIP inversion is just seeding: on layout change, REBASE the spring position
 // by the reflow delta and never touch velocity (`dx.set(0, { from: dx.value +
 // (L0 − L1) })`) — which makes fresh and interrupted FLIP the same code path
@@ -53,6 +92,31 @@ import type { Phys } from "./solver.ts";
 
 const prefersReducedMotion = (): boolean =>
   typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+// ---- structural observer shapes (injected via globalThis; DOM-lib-free) ------
+// The passive driver reads ResizeObserver/MutationObserver off globalThis at
+// observe() time, so a Node clock test installs stubs and never touches the DOM
+// lib. These interfaces are the minimal surface we use — real browser objects
+// and the test stubs both conform structurally.
+interface ResizeObserverEntryLike {
+  target: Element;
+  contentRect?: { width: number; height: number };
+  borderBoxSize?: ReadonlyArray<{ inlineSize: number; blockSize: number }>;
+}
+interface ResizeObserverLike {
+  observe(target: Element, options?: { box?: string }): void;
+  unobserve?(target: Element): void;
+  disconnect(): void;
+}
+type ResizeObserverCtor = new (cb: (entries: ResizeObserverEntryLike[]) => void) => ResizeObserverLike;
+interface MutationObserverLike {
+  observe(
+    target: Node,
+    options?: { childList?: boolean; subtree?: boolean; characterData?: boolean; attributes?: boolean; attributeFilter?: string[] }
+  ): void;
+  disconnect(): void;
+}
+type MutationObserverCtor = new (cb: () => void) => MutationObserverLike;
 
 // ---- §3.6 committed shapes ---------------------------------------------------
 
@@ -112,8 +176,9 @@ export interface FlipUnit {
 export interface FlipUnitOptions {
   /** physical params; defaults to readSpringParams(el) (--tw-spring-* off the class) */
   params?: Phys;
-  /** "position" (default). "size" activates scale channels in Phase 6 — warns/no-ops now. */
-  axes?: "position" | "size";
+  /** "position" (default). "height" drives dh with a main-thread reflow writer
+   *  (Phase 2). "size" activates scale channels in Phase 6 — warns/no-ops now. */
+  axes?: "position" | "height" | "size";
   /** current painted delta of the tracked-ancestor chain (controller-injected; default 0) */
   ancestorDelta?: () => { dx: number; dy: number };
   /** nearest tracked ancestor's RAW reflow delta for the current rebase event (default 0) */
@@ -138,6 +203,14 @@ interface FlipUnitInternal extends FlipUnit {
    *  EVENT-scoped; a later out-of-band rebase must not re-subtract it */
   _clearReflow(): void;
   readonly _rawReflow: { dx: number; dy: number };
+  /** height mode only: paint (box.h + dh) as an inline override, or clear it at
+   *  rest. Called inside the write flush, after the transform write. */
+  _syncHeight(): void;
+  /** true while an inline height override is painted (masks external gBCR height) */
+  _overrideLive(): boolean;
+  readonly _heightMode: boolean;
+  /** toggle the observability attribute (data-spring-flip) to match run state */
+  _syncAttr(): void;
 }
 
 const ZERO2 = { dx: 0, dy: 0 };
@@ -149,9 +222,10 @@ const ZERO2 = { dx: 0, dy: 0 };
 const boundEls = new WeakSet<HTMLElement>();
 
 export function makeFlipUnit(el: HTMLElement, opts: FlipUnitOptions = {}): FlipUnit {
-  if (opts.axes === "size") {
-    console.warn("makeFlipUnit: axes:'size' lands in Phase 6 — running position-only");
-  }
+  // The axes:"size" Phase-6 warning lives in bindFlip (the single author-facing
+  // entry, warned once per bind); makeFlipUnit is only reached through it, so
+  // warning here too would double-count (2N warnings for an N-element bind).
+  const heightMode = opts.axes === "height";
   if (boundEls.has(el)) {
     throw new Error("flip: element is already bound to a live flip unit — dispose() the previous binding first");
   }
@@ -164,14 +238,32 @@ export function makeFlipUnit(el: HTMLElement, opts: FlipUnitOptions = {}): FlipU
   // it would fight the per-frame writes), promote it (the §3.1 bindTransform
   // guarantee this module reuses), and pin the committed origin. The prior
   // inline values are snapshotted so dispose() hands back pristine styling.
+  // Height mode ALSO snapshots box-sizing/overflow, but does NOT claim them at
+  // bind: they are claimed only while an override is LIVE (_syncHeight) and
+  // restored at rest, so an idle element never clips its own overflowing content
+  // (dropdowns/tooltips/focus rings) nor has its natural size altered.
   const prevStyle = {
     transitionProperty: el.style.transitionProperty,
     willChange: el.style.willChange,
     transformOrigin: el.style.transformOrigin,
+    height: el.style.height,
+    boxSizing: el.style.boxSizing,
+    overflow: el.style.overflow,
   };
   el.style.transitionProperty = "none";
   el.style.willChange = "transform";
   el.style.transformOrigin = "0 0";
+
+  // Height-channel state: whether an inline height override is currently painted
+  // (it MASKS external natural-height changes from gBCR — the unmask in
+  // _captureLast turns on this knowledge), and the last string written (dedupe).
+  // clipClaimed tracks box-sizing/overflow SEPARATELY from overrideLive: the
+  // _captureLast unmask flips overrideLive off mid-flight while the clip must
+  // stay (the same-task re-mask needs it), so restore-at-rest keys on this flag.
+  let overrideLive = false;
+  let lastWrittenH: string | null = null;
+  let clipClaimed = false;
+  let flipAttrOn = false; // reflects the data-spring-flip attribute's presence
 
   const onChange = opts.onFrame ? () => opts.onFrame!() : undefined;
   const onRest = opts.onRest ? () => opts.onRest!() : undefined;
@@ -190,12 +282,19 @@ export function makeFlipUnit(el: HTMLElement, opts: FlipUnitOptions = {}): FlipU
   function measure(): Box {
     const r = el.getBoundingClientRect();
     const a = ancestorDelta();
-    return { x: r.left - dx.value - a.dx, y: r.top - dy.value - a.dy, w: r.width, h: r.height };
+    // Height recovery mirrors position. While our override is LIVE the border-box
+    // is forced to (layout + dh), so subtract dh to recover the layout height.
+    // When the override is cleared — at rest, or freshly unmasked at the top of
+    // _captureLast — gBCR IS the natural layout height, read it straight. Position
+    // mode keeps dh dormant (value 0), so this collapses to r.height there.
+    const h = heightMode && overrideLive ? r.height - dh.value : r.height;
+    return { x: r.left - dx.value - a.dx, y: r.top - dy.value - a.dy, w: r.width, h };
   }
 
   let box: Box = measure(); // cold-start box: held from construction so layoutBox() never reads mid-walk
   let L0: { x: number; y: number } | null = null;
   let rawReflow = { dx: 0, dy: 0 };
+  let rawReflowH = 0; // First.h − Last.h for the current rebase event (height mode)
   let disposed = false;
 
   const u: FlipUnitInternal = {
@@ -209,11 +308,25 @@ export function makeFlipUnit(el: HTMLElement, opts: FlipUnitOptions = {}): FlipU
     _captureLast() {
       if (disposed) return;
       fence("last()");
+      if (heightMode && overrideLive) {
+        // UNMASK: the live override forces the border-box to (layout + dh),
+        // hiding any external natural-height change from gBCR. Clear it, so the
+        // measure() below reads the TRUE current natural height; leave it cleared
+        // — the same-task write flush re-composes and re-paints before anything
+        // renders (rd2-invert: same-task style churn never flashes).
+        el.style.height = "";
+        overrideLive = false;
+        lastWrittenH = null;
+      }
       const m = measure();
       // Cold start (no First): nothing to invert from — adopt the box, animate
       // from the NEXT change (§4 risk note). rawReflow 0 also makes unmoved
       // units contribute nothing to descendants' parent-relative seeds.
       rawReflow = L0 ? { dx: L0.x - m.x, dy: L0.y - m.y } : { dx: 0, dy: 0 };
+      // Height reflow: First.h − Last.h (box still holds the First here). The
+      // §3.1 invariant applied to dh — dh_new = dh_old + (H0 − H1) keeps the
+      // painted height continuous across the content change; velocity carries.
+      rawReflowH = L0 && heightMode ? box.h - m.h : 0;
       box = m;
     },
     _rebase(release) {
@@ -224,6 +337,9 @@ export function makeFlipUnit(el: HTMLElement, opts: FlipUnitOptions = {}): FlipU
       // is NEVER touched (unless a gesture release hands one in — O10).
       dx.set(0, { from: dx.value + rawReflow.dx - ar.dx, velocity: release?.vx });
       dy.set(0, { from: dy.value + rawReflow.dy - ar.dy, velocity: release?.vy });
+      // Height has NO ancestor coupling (flow already moves descendants when a
+      // height paints) and no gesture release — just absorb the reflow.
+      if (heightMode) dh.set(0, { from: dh.value + rawReflowH });
     },
     _jumpToTarget() {
       if (disposed) return;
@@ -235,6 +351,61 @@ export function makeFlipUnit(el: HTMLElement, opts: FlipUnitOptions = {}): FlipU
     },
     _clearReflow() {
       rawReflow = { dx: 0, dy: 0 };
+      rawReflowH = 0;
+    },
+    _syncHeight() {
+      if (!heightMode || disposed) return;
+      // At rest, clear the override AND release the clip so the element sits at
+      // its natural (layout) height with normal flow AND its own overflow/box-
+      // sizing restored — an idle element must not clip dropdowns/tooltips or
+      // have its natural size altered. dh._alive is false the instant the spring
+      // snaps to rest — the same signal settled() reads.
+      if (!dh._alive) {
+        if (overrideLive) {
+          el.style.height = "";
+          overrideLive = false;
+          lastWrittenH = null;
+        }
+        if (clipClaimed) {
+          el.style.boxSizing = prevStyle.boxSizing;
+          el.style.overflow = prevStyle.overflow;
+          clipClaimed = false;
+        }
+        return;
+      }
+      // Claim the clip BEFORE writing the px height so box-sizing:border-box is
+      // in effect the moment the height is interpreted (same-task write — no
+      // intermediate paint). overflow:hidden clips the content while it squashes.
+      if (!clipClaimed) {
+        el.style.boxSizing = "border-box";
+        el.style.overflow = "hidden";
+        clipClaimed = true;
+      }
+      const px = (box.h + dh.value).toFixed(2) + "px";
+      if (px !== lastWrittenH) {
+        el.style.height = px;
+        lastWrittenH = px;
+        overrideLive = true;
+      }
+    },
+    _overrideLive() {
+      return overrideLive;
+    },
+    get _heightMode() {
+      return heightMode;
+    },
+    _syncAttr() {
+      if (disposed) return;
+      // "A layout animation is running on this element" — the §3.3 observability
+      // hook OpenAI-style. The engine owns this attribute (ground-truth lifecycle
+      // across both the imperative and passive paths); the runtime layer owns the
+      // presence attributes (data-spring-entering/-exiting) in Phase 4. Toggled
+      // only on transition to avoid a setAttribute every frame.
+      const running = dx._alive || dy._alive || dw._alive || dh._alive;
+      if (running === flipAttrOn) return;
+      flipAttrOn = running;
+      if (running) el.setAttribute?.("data-spring-flip", "");
+      else el.removeAttribute?.("data-spring-flip");
     },
     get _rawReflow() {
       return rawReflow;
@@ -286,6 +457,15 @@ export function makeFlipUnit(el: HTMLElement, opts: FlipUnitOptions = {}): FlipU
       el.style.transitionProperty = prevStyle.transitionProperty;
       el.style.willChange = prevStyle.willChange;
       el.style.transformOrigin = prevStyle.transformOrigin;
+      if (heightMode) {
+        el.style.height = prevStyle.height;
+        el.style.boxSizing = prevStyle.boxSizing;
+        el.style.overflow = prevStyle.overflow;
+      }
+      if (flipAttrOn) {
+        el.removeAttribute?.("data-spring-flip");
+        flipAttrOn = false;
+      }
       boundEls.delete(el);
     },
   };
@@ -411,8 +591,8 @@ export interface FlipBindOptions {
 export function bindFlip(el: HTMLElement | HTMLElement[], opts: FlipBindOptions = {}): FlipController {
   const els = Array.isArray(el) ? [...new Set(el)] : [el]; // dedupe — a repeat would orphan a ghost unit in the tree
   if (els.length === 0) throw new Error("bindFlip: no elements");
-  if (opts.axes === "height" || opts.axes === "size") {
-    console.warn(`bindFlip: axes:'${opts.axes}' lands in Phase ${opts.axes === "height" ? 2 : 6} — running position-only`);
+  if (opts.axes === "size") {
+    console.warn("bindFlip: axes:'size' lands in Phase 6 — running position-only");
   }
   if (opts.compositor || opts.crossfade) {
     console.warn("bindFlip: compositor/crossfade are reserved options — ignored in Phase 1");
@@ -461,6 +641,13 @@ export function bindFlip(el: HTMLElement | HTMLElement[], opts: FlipBindOptions 
     try {
       const writes = tree.walk(flatReduce);
       for (const [unit, t] of writes) writeTransform(unit.el, t);
+      // Height is a per-unit reflow channel, NOT part of the composed transform
+      // tree (it does not accumulate down the chain — flow already moves
+      // descendants). Written after the transforms, still inside the fence.
+      for (const u of units) {
+        u._syncHeight();
+        u._syncAttr();
+      }
     } finally {
       writePhase = false;
     }
@@ -497,6 +684,7 @@ export function bindFlip(el: HTMLElement | HTMLElement[], opts: FlipBindOptions 
     const parentEl = parentElOf.get(e) ?? null;
     const unit = makeFlipUnit(e, {
       params: opts.params,
+      axes: opts.axes,
       ancestorDelta: parentEl ? () => chainDelta(parentEl) : undefined,
       ancestorReflow: parentEl ? () => unitOf.get(parentEl)?._rawReflow ?? ZERO2 : undefined,
       onFrame: requestFlush,
@@ -525,6 +713,182 @@ export function bindFlip(el: HTMLElement | HTMLElement[], opts: FlipBindOptions 
       quiet = { p, resolve };
     }
     return quiet.p;
+  }
+
+  // ---- the passive driver (§3.4.1 cached-First contract) ---------------------
+  // The unit's held `box` IS the continuously-cached First: every _captureLast
+  // refreshes it, and redirect() = "treat the current DOM as Last against the
+  // held box". So the entire per-observation handler is unit.redirect(), and the
+  // "refresh the cache after EVERY handled observation, never settle-gated" rule
+  // is satisfied structurally — no separate cache to pop from.
+  interface Bundle {
+    elRO: ResizeObserverLike;
+    childRO: ResizeObserverLike | null;
+    mo: MutationObserverLike | null;
+  }
+  let observing = false;
+  const bundles = new Map<FlipUnitInternal, Bundle>();
+  const pendingRedirect = new Set<FlipUnitInternal>();
+  let redirectQueued = false;
+
+  const childElements = (e: HTMLElement): Element[] => Array.from(e.children ?? []);
+
+  // Border-box inline/block size from a ResizeObserver entry WITHOUT forcing a
+  // layout (the browser already measured — reading it back is free). Falls back
+  // to contentRect for stubs/older engines that omit borderBoxSize.
+  function entrySize(entry: ResizeObserverEntryLike): { w: number; h: number } {
+    const bb = entry.borderBoxSize?.[0];
+    if (bb) return { w: bb.inlineSize, h: bb.blockSize };
+    const cr = entry.contentRect;
+    return { w: cr?.width ?? 0, h: cr?.height ?? 0 };
+  }
+
+  // Coalesce every observation of one frame (el-resize, child-resize, mutation,
+  // across all units) into ONE microtask that redirects the dirty units and
+  // flushes SYNCHRONOUSLY — the inverted pose must paint before the browser
+  // paints the raw new geometry, exactly like animate()'s same-task flush. A
+  // rouse alone would defer the first paint to the next rAF → a one-frame pop.
+  function scheduleRedirect(u: FlipUnitInternal): void {
+    if (disposed || !observing) return;
+    pendingRedirect.add(u);
+    if (redirectQueued) return;
+    redirectQueued = true;
+    queueMicrotask(() => {
+      redirectQueued = false;
+      if (disposed || !observing) return;
+      const batch = [...pendingRedirect];
+      pendingRedirect.clear();
+      const reduced = prefersReducedMotion();
+      for (const u of batch) {
+        if (reduced) {
+          // Motion removed: refresh the cache (so a later change still has a
+          // First) and land instantly — no arc. §3.5 degradation.
+          u._captureLast();
+          u._jumpToTarget();
+          u._clearReflow();
+        } else {
+          u.redirect();
+        }
+      }
+      flushNow();
+    });
+  }
+
+  // el-target resize: classify before touching the DOM. A width change is NEVER
+  // our doing (we only write height) ⇒ a real layout change. While the override
+  // is live, a height-only change IS our writer's echo ⇒ skip without measuring
+  // (the echo rule — a masked external change can't reach the border-box, so it
+  // arrives through the child ResizeObserver or the childList/characterData/
+  // attribute MutationObserver instead, never here). The initial RO delivery and
+  // true no-ops match the cached box on both axes ⇒ skip.
+  function handleElResize(u: FlipUnitInternal, entry: ResizeObserverEntryLike): void {
+    const b = u.layoutBox();
+    const s = entrySize(entry);
+    const widthChanged = Math.abs(s.w - b.w) > 0.5;
+    const heightChanged = Math.abs(s.h - b.h) > 0.5;
+    if (!widthChanged && !heightChanged) return;
+    if (u._overrideLive() && !widthChanged) return; // echo of our own height write
+    scheduleRedirect(u);
+  }
+
+  // Keep the child ResizeObserver watching exactly the CURRENT child set, by
+  // DIFFING against what it already observes — never disconnect + re-observe-all.
+  // A blanket disconnect wipes the observer's per-target last-delivered-size
+  // cache, so on the next flush EVERY re-observed child is reported as "changed"
+  // (a fresh observation delivers an initial size), forcing a spurious redirect
+  // for any subtree churn that left natural height untouched. Diffing preserves
+  // the cache for unchanged children, so a no-resize mutation produces no fire.
+  function syncChildObservation(childRO: ResizeObserverLike, el: HTMLElement, observed: Set<Element>): void {
+    const current = new Set<Element>(childElements(el));
+    for (const c of observed) {
+      if (!current.has(c)) {
+        childRO.unobserve?.(c);
+        observed.delete(c);
+      }
+    }
+    for (const c of current) {
+      if (!observed.has(c)) {
+        childRO.observe(c, { box: "border-box" });
+        observed.add(c);
+      }
+    }
+  }
+
+  function startObserving(): void {
+    if (disposed) throw new Error("bindFlip: disposed");
+    if (observing) return; // idempotent — re-observe is a no-op, not a leak
+    const RO = (globalThis as unknown as { ResizeObserver?: ResizeObserverCtor }).ResizeObserver;
+    if (!RO) {
+      throw new Error("bindFlip.observe(): ResizeObserver is unavailable — the passive driver needs it (use animate(mutate) instead)");
+    }
+    const MO = (globalThis as unknown as { MutationObserver?: MutationObserverCtor }).MutationObserver;
+    observing = true;
+    for (const u of units) {
+      const el = u.el;
+      const elRO = new RO((entries) => {
+        if (!observing || disposed) return;
+        for (const entry of entries) if (entry.target === el) handleElResize(u, entry);
+      });
+      elRO.observe(el, { box: "border-box" });
+      // Child observers only earn their keep in height mode: they catch content
+      // changes that happen UNDER a live override, where the masked border-box
+      // never moves so el-RO stays silent. Position-only binds skip them.
+      let childRO: ResizeObserverLike | null = null;
+      let mo: MutationObserverLike | null = null;
+      if (u._heightMode) {
+        const observed = new Set<Element>(); // the child set childRO currently watches
+        childRO = new RO((entries) => {
+          if (!observing || disposed || entries.length === 0) return;
+          scheduleRedirect(u); // a tracked child resized → natural height moved
+        });
+        syncChildObservation(childRO, el, observed);
+        if (MO) {
+          const roForMo = childRO;
+          mo = new MO(() => {
+            if (!observing || disposed) return;
+            syncChildObservation(roForMo, el, observed); // adopt added children, drop removed
+            scheduleRedirect(u);
+          });
+          // childList/characterData catch node + text changes; the CLASS attribute
+          // catches a utility toggle that moves a child's MARGIN or the element's
+          // own padding/font/line-height — a masked natural-height change that
+          // resizes no border-box and mutates no node, so it reaches no other
+          // observer. subtree:true extends all of this to descendants.
+          //
+          // Filter on `class` ONLY, never `style`: our own height writer mutates
+          // el.style (height / box-sizing / overflow) on every frame the override
+          // is live, so watching `style` would feed those writes straight back as
+          // a mutation → scheduleRedirect → flushNow writes style again → MO fires
+          // → infinite loop (a real regression this filter caused before). `class`
+          // is never touched by the writer, so it is echo-free — and in a Tailwind
+          // app the natural-height vectors above ARE class toggles. Residual: a
+          // DIRECT inline-style layout change on a masked element (rare, non-idio-
+          // matic) isn't caught mid-flight; it lands via the at-rest el-RO rescue
+          // (override clears → border-box moves → a deferred redirect), degrading
+          // to a delayed animation, never a hard pop.
+          mo.observe(el, {
+            childList: true,
+            subtree: true,
+            characterData: true,
+            attributes: true,
+            attributeFilter: ["class"],
+          });
+        }
+      }
+      bundles.set(u, { elRO, childRO, mo });
+    }
+  }
+
+  function stopObserving(): void {
+    observing = false;
+    for (const { elRO, childRO, mo } of bundles.values()) {
+      elRO.disconnect();
+      childRO?.disconnect();
+      mo?.disconnect();
+    }
+    bundles.clear();
+    pendingRedirect.clear();
+    redirectQueued = false;
   }
 
   return {
@@ -563,6 +927,12 @@ export function bindFlip(el: HTMLElement | HTMLElement[], opts: FlipBindOptions 
           // Motion removed, correctness preserved: land instantly. jump() never
           // fires onRest, which is exactly why settle() is a helper, not a listener.
           for (const u of units) u._jumpToTarget();
+          // Clear the event-scoped reflow, exactly as the non-reduced seed sweep
+          // and the passive branch do. _captureLast left each moved unit's
+          // rawReflow nonzero; leaving it stale lets a later out-of-band child
+          // redirect() read a moved parent's stale reflow via ancestorReflow and
+          // seed a phantom delta (a cross-unit pop).
+          for (const u of units) u._clearReflow();
           flushNow();
           return threw ? Promise.reject(mutErr) : settle();
         }
@@ -585,10 +955,10 @@ export function bindFlip(el: HTMLElement | HTMLElement[], opts: FlipBindOptions 
       }
     },
     observe() {
-      throw new Error("bindFlip.observe(): the passive driver lands in Phase 2 — use animate(mutate)");
+      startObserving();
     },
     disconnect() {
-      /* no observer to disconnect until Phase 2 */
+      stopObserving();
     },
     cancel() {
       if (disposed) return;
@@ -598,6 +968,7 @@ export function bindFlip(el: HTMLElement | HTMLElement[], opts: FlipBindOptions 
     settle,
     dispose() {
       if (disposed) return;
+      stopObserving(); // tear down any passive observers before the units go
       // §3.6 DISPOSE ORDERING lives in the unit's onDispose hook: each unit
       // detaches from the tree BEFORE its springs stop.
       for (const u of units) u.dispose();

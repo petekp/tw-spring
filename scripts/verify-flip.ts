@@ -65,7 +65,7 @@ interface InPage {
   sleep: { outstanding: number };
   snap: { resolvedFast: boolean };
   bounce: { peak: number; target: number };
-  observeThrows: boolean;
+  observeOk: boolean;
 }
 
 const browser = await chromium.launch({ channel: "chrome", headless: true });
@@ -203,15 +203,23 @@ try {
     }
     const bounce = { peak, target };
 
-    // --- 7) observe() is honestly deferred to Phase 2 ---------------------------
-    let observeThrows = false;
+    // --- 7) the Phase 2 passive driver: observe()/disconnect() are live ---------
+    // (Comprehensive passive behaviour — cached-First no-pop, height trajectory,
+    //  echo rule — lives in verify-layout.ts with a REAL ResizeObserver.) Here we
+    //  just confirm the API is wired: neither call throws, and observe() is
+    //  idempotent + safe to disconnect.
+    let observeOk = false;
     try {
       fa.observe();
+      fa.observe(); // idempotent
+      fa.disconnect();
+      fa.disconnect(); // safe to double-disconnect
+      observeOk = true;
     } catch {
-      observeThrows = true;
+      observeOk = false;
     }
 
-    return { invert, redirect, nested, sleep, snap, bounce, observeThrows };
+    return { invert, redirect, nested, sleep, snap, bounce, observeOk };
   });
 
   // --- reduced motion (separate emulation state) ---------------------------------
@@ -290,7 +298,7 @@ assert(
 );
 
 console.log("--- 7) honest phase boundaries ---");
-assert(r.observeThrows, "observe() throws until the Phase 2 passive driver exists");
+assert(r.observeOk, "observe()/disconnect() are live (Phase 2) — idempotent and double-disconnect-safe");
 
 console.log("--- 8) reduced motion ---");
 assert(rm.resolvedFast, "reduced-motion animate() resolves immediately");
